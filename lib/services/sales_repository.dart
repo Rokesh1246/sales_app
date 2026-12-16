@@ -1,0 +1,484 @@
+import '../models/dashboard_summary.dart';
+import '../models/employee_model.dart';
+import '../models/followup_model.dart';
+import '../models/lead_model.dart';
+import '../models/notification_item.dart';
+import '../models/user_profile.dart';
+
+/// Repository/service abstraction for Sales CRM data.
+/// Replace method internals with REST/GraphQL API calls when backend endpoints are ready.
+class SalesRepository {
+  Future<UserProfile> fetchProfile() async {
+    return const UserProfile(
+      id: 'usr_001',
+      name: 'Win Web',
+      email: 'win@gmail.com',
+      role: 'Admin',
+      companyName: 'SAAS',
+      logoText: 'SAAS',
+      isAdmin: true,
+      permissions: ['manage_employees'],
+      planName: 'Active Business Plan',
+    );
+  }
+
+  /// Simulated backend store; replace with HTTP GET/POST/PUT/DELETE endpoints.
+  final List<EmployeeModel> _employeesStore = [
+    EmployeeModel(
+      id: 'emp_001',
+      firstName: 'win',
+      lastName: 'web',
+      email: 'win@gmail.com',
+      phone: '',
+      isActive: true,
+      createdAt: DateTime(2026, 12, 16, 18, 4, 24),
+      role: 'Admin',
+    ),
+  ];
+
+  Future<List<EmployeeModel>> fetchEmployees() async {
+    return List<EmployeeModel>.unmodifiable(_employeesStore);
+  }
+
+  Future<EmployeeModel> createEmployee({
+    required String firstName,
+    required String lastName,
+    required String email,
+    required String phone,
+    required bool isActive,
+  }) async {
+    final created = EmployeeModel(
+      id: 'emp_${DateTime.now().microsecondsSinceEpoch}',
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      isActive: isActive,
+      createdAt: DateTime.now(),
+    );
+    _employeesStore.insert(0, created);
+    return created;
+  }
+
+  Future<EmployeeModel> updateEmployee(EmployeeModel employee) async {
+    final index = _employeesStore.indexWhere((e) => e.id == employee.id);
+    if (index != -1) {
+      _employeesStore[index] = employee;
+    }
+    return employee;
+  }
+
+  Future<void> deleteEmployees(List<String> ids) async {
+    final idSet = ids.toSet();
+    _employeesStore.removeWhere((e) => idSet.contains(e.id));
+  }
+
+  List<LeadModel>? _leadsStore;
+
+  List<LeadModel> _ensureLeadsStore() {
+    if (_leadsStore != null) return _leadsStore!;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    _leadsStore = [
+      LeadModel(
+        id: 'ld_101',
+        name: 'Aravind',
+        companyName: 'PortZo Cargo Pvt Ltd',
+        email: 'aravind@portzocargo.com',
+        phone: '+91 98401 11223',
+        address: 'Anna Nagar West Extension, Chennai - 600101',
+        leadLevel: 'High',
+        status: 'Qualified',
+        source: 'Website',
+        assignedTo: 'Win Web',
+        createdAt: today.add(const Duration(hours: 10, minutes: 30)),
+        nextFollowUpAt: today.add(const Duration(hours: 16)),
+        followUpNotes: 'Call back with revised FCL quotation.',
+        notes: 'Requested sea freight quote for Chennai -> Singapore',
+      ),
+      LeadModel(
+        id: 'ld_102',
+        name: 'Meena',
+        companyName: 'Global Trade Line',
+        email: 'meena@globaltrade.in',
+        phone: '+91 98402 33445',
+        address: 'Guindy Industrial Estate, Chennai',
+        leadLevel: 'Medium',
+        status: 'New',
+        source: 'Referral',
+        assignedTo: 'Win Web',
+        createdAt: today.add(const Duration(hours: 11, minutes: 15)),
+        nextFollowUpAt: today.add(const Duration(days: 1, hours: 11)),
+        followUpNotes: 'Share air cargo rate card.',
+        notes: 'Air cargo pricing inquiry',
+      ),
+      LeadModel(
+        id: 'ld_103',
+        name: 'Karthik',
+        companyName: 'Apex Freight Co',
+        email: 'karthik@apexfreight.com',
+        phone: '+91 98840 55667',
+        address: 'Parrys Corner, Chennai',
+        leadLevel: 'High',
+        status: 'Contacted',
+        source: 'Cold Call',
+        assignedTo: 'Priya S',
+        createdAt: today.subtract(const Duration(days: 1)),
+        nextFollowUpAt: today,
+        followUpNotes: 'Confirm demo slot with operations head.',
+        notes: 'Follow up on customs clearance contract',
+      ),
+      LeadModel(
+        id: 'ld_104',
+        name: 'Suresh',
+        companyName: 'Oceanic Movers',
+        email: 'suresh@oceanicmovers.com',
+        phone: '+91 97901 77889',
+        address: 'Harbour Road, Tuticorin',
+        leadLevel: 'Low',
+        status: 'Won',
+        source: 'Website',
+        assignedTo: 'Arun Kumar',
+        createdAt: today.subtract(const Duration(days: 2)),
+        nextFollowUpAt: today.add(const Duration(days: 2)),
+        notes: 'Monthly container booking confirmed',
+      ),
+      LeadModel(
+        id: 'ld_105',
+        name: 'Lakshmi',
+        companyName: 'South Coast Shipping',
+        email: 'lakshmi@southcoast.in',
+        phone: '+91 94441 99001',
+        address: 'Tiruppur Main Road, Coimbatore',
+        leadLevel: 'Medium',
+        status: 'Qualified',
+        source: 'Walk-in',
+        assignedTo: 'Win Web',
+        createdAt: today.subtract(const Duration(days: 4)),
+        nextFollowUpAt: today.subtract(const Duration(days: 1)),
+        notes: 'Needs updated warehouse tariff sheet',
+      ),
+      LeadModel(
+        id: 'ld_106',
+        name: 'Vikram',
+        companyName: 'Horizon Supply Chain',
+        email: 'vikram@horizonsupply.com',
+        phone: '+91 99400 22334',
+        address: 'Whitefield, Bengaluru',
+        leadLevel: 'Low',
+        status: 'Contacted',
+        source: 'Referral',
+        assignedTo: 'Priya S',
+        createdAt: today.subtract(const Duration(days: 9)),
+        nextFollowUpAt: today.add(const Duration(days: 3)),
+        notes: 'Scheduled quarterly logistics review',
+      ),
+    ];
+    return _leadsStore!;
+  }
+
+  Future<List<LeadModel>> fetchLeads() async {
+    return List<LeadModel>.unmodifiable(_ensureLeadsStore());
+  }
+
+  Future<LeadModel> createLead({
+    required String companyName,
+    required String contactName,
+    required String phone,
+    String? email,
+    String? address,
+    String? remarks,
+    String leadLevel = 'Medium',
+    DateTime? nextFollowUpAt,
+    String? followUpNotes,
+    String status = 'New',
+    String source = 'Manual',
+    String assignedTo = 'Win Web',
+  }) async {
+    final store = _ensureLeadsStore();
+    final created = LeadModel(
+      id: 'ld_${DateTime.now().microsecondsSinceEpoch}',
+      companyName: companyName.trim(),
+      name: contactName.trim(),
+      email: email?.trim().isEmpty ?? true ? null : email!.trim(),
+      phone: phone.trim(),
+      address: address?.trim().isEmpty ?? true ? null : address!.trim(),
+      notes: remarks?.trim().isEmpty ?? true ? null : remarks!.trim(),
+      leadLevel: leadLevel,
+      nextFollowUpAt: nextFollowUpAt,
+      followUpNotes:
+          followUpNotes?.trim().isEmpty ?? true ? null : followUpNotes!.trim(),
+      status: status,
+      source: source,
+      assignedTo: assignedTo,
+      createdAt: DateTime.now(),
+    );
+    store.insert(0, created);
+    if (nextFollowUpAt != null) {
+      _ensureFollowUpsStore().insert(
+        0,
+        FollowUpModel(
+          id: 'fu_${DateTime.now().microsecondsSinceEpoch}',
+          leadId: created.id,
+          leadName: created.name,
+          companyName: created.companyName ?? created.name,
+          nextFollowUpAt: nextFollowUpAt,
+          employeeName: assignedTo,
+          clientEmail: created.email,
+          clientPhone: created.phone,
+          scheduledAt: DateTime.now(),
+          status: 'Scheduled',
+          isMine: true,
+          remarks: created.followUpNotes ?? created.notes,
+        ),
+      );
+    }
+    return created;
+  }
+
+  Future<LeadModel> updateLead(LeadModel lead) async {
+    final store = _ensureLeadsStore();
+    final index = store.indexWhere((e) => e.id == lead.id);
+    if (index != -1) {
+      store[index] = lead;
+    }
+    return lead;
+  }
+
+  Future<LeadModel> scheduleLeadFollowUp({
+    required LeadModel lead,
+    required DateTime nextFollowUpAt,
+    String? followUpNotes,
+    String employeeName = 'Win Web',
+  }) async {
+    final cleanNotes =
+        followUpNotes?.trim().isEmpty ?? true ? null : followUpNotes!.trim();
+    final updated = lead.copyWith(
+      nextFollowUpAt: nextFollowUpAt,
+      followUpNotes: cleanNotes,
+    );
+    await updateLead(updated);
+
+    _ensureFollowUpsStore().insert(
+      0,
+      FollowUpModel(
+        id: 'fu_${DateTime.now().microsecondsSinceEpoch}',
+        leadId: updated.id,
+        leadName: updated.name,
+        companyName: updated.companyName ?? updated.name,
+        nextFollowUpAt: nextFollowUpAt,
+        employeeName: employeeName,
+        clientEmail: updated.email,
+        clientPhone: updated.phone,
+        scheduledAt: DateTime.now(),
+        status: 'Scheduled',
+        isMine: true,
+        remarks: cleanNotes ?? updated.notes,
+      ),
+    );
+    return updated;
+  }
+
+  Future<void> deleteLeads(List<String> ids) async {
+    final store = _ensureLeadsStore();
+    final idSet = ids.toSet();
+    store.removeWhere((e) => idSet.contains(e.id));
+  }
+
+  List<FollowUpModel>? _followUpsStore;
+
+  List<FollowUpModel> _ensureFollowUpsStore() {
+    if (_followUpsStore != null) return _followUpsStore!;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    _followUpsStore = [
+      FollowUpModel(
+        id: 'fu_201',
+        leadId: 'ld_101',
+        leadName: 'Aravind',
+        companyName: 'PortZo Cargo Pvt Ltd',
+        nextFollowUpAt: today.add(const Duration(days: 2, hours: 11)),
+        employeeName: 'Win Web',
+        clientEmail: 'aravind@portzocargo.com',
+        clientPhone: '+91 98401 11223',
+        scheduledAt: today.add(const Duration(hours: 16)),
+        status: 'Pending',
+        isMine: true,
+        remarks: 'Send revised sea freight quotation before 5 PM.',
+        enquiry: 'Sea Freight (FCL)',
+        port: 'Chennai -> Singapore',
+        creditPeriod: '30 Days',
+      ),
+      FollowUpModel(
+        id: 'fu_202',
+        leadId: 'ld_102',
+        leadName: 'Meena',
+        companyName: 'Global Trade Line',
+        nextFollowUpAt: today.add(const Duration(days: 1, hours: 11)),
+        employeeName: 'Win Web',
+        clientEmail: 'meena@globaltrade.in',
+        clientPhone: '+91 98402 33445',
+        scheduledAt: today.subtract(const Duration(days: 1, hours: -11)),
+        status: 'Completed',
+        isMine: true,
+        remarks: 'Intro call completed; client asked for air cargo rates.',
+        enquiry: 'Air Cargo',
+        port: 'Chennai -> Dubai',
+        creditPeriod: '15 Days',
+      ),
+      FollowUpModel(
+        id: 'fu_203',
+        leadId: 'ld_105',
+        leadName: 'Lakshmi',
+        companyName: 'South Coast Shipping',
+        nextFollowUpAt: today.add(const Duration(days: 3, hours: 15)),
+        employeeName: 'Win Web',
+        clientEmail: 'lakshmi@southcoast.in',
+        clientPhone: '+91 94441 99001',
+        scheduledAt: today.subtract(const Duration(days: 2, hours: -15)),
+        status: 'Completed',
+        isMine: true,
+        remarks: 'Shared warehouse tariff PDF on WhatsApp.',
+        enquiry: 'Warehousing',
+        port: 'Coimbatore -> Cochin',
+        creditPeriod: 'Advance',
+      ),
+      FollowUpModel(
+        id: 'fu_204',
+        leadId: 'ld_103',
+        leadName: 'Karthik',
+        companyName: 'Apex Freight Co',
+        nextFollowUpAt: today.add(const Duration(days: 1, hours: 14)),
+        employeeName: 'Priya S',
+        clientEmail: 'karthik@apexfreight.com',
+        clientPhone: '+91 98840 55667',
+        scheduledAt: today.add(const Duration(hours: 14)),
+        status: 'Scheduled',
+        isMine: false,
+        remarks: 'Team demo on customs clearance workflow.',
+        enquiry: 'Customs Clearance',
+        port: 'Chennai -> Colombo',
+        creditPeriod: '30 Days',
+      ),
+      FollowUpModel(
+        id: 'fu_205',
+        leadId: 'ld_104',
+        leadName: 'Suresh',
+        companyName: 'Oceanic Movers',
+        nextFollowUpAt: today.add(const Duration(days: 5)),
+        employeeName: 'Arun Kumar',
+        clientEmail: 'suresh@oceanicmovers.com',
+        clientPhone: '+91 97901 77889',
+        scheduledAt: today.subtract(const Duration(days: 1, hours: -17)),
+        status: 'Completed',
+        isMine: false,
+        remarks: 'Deal signed for 4 containers/month.',
+        enquiry: 'Sea Freight (LCL)',
+        port: 'Tuticorin -> Rotterdam',
+        creditPeriod: '45 Days',
+      ),
+      FollowUpModel(
+        id: 'fu_206',
+        leadId: 'ld_106',
+        leadName: 'Vikram',
+        companyName: 'Horizon Supply Chain',
+        nextFollowUpAt: today.add(const Duration(days: 4, hours: 10)),
+        employeeName: 'Priya S',
+        clientEmail: 'vikram@horizonsupply.com',
+        clientPhone: '+91 99400 22334',
+        scheduledAt: today.add(const Duration(days: 2, hours: 10)),
+        status: 'Pending',
+        isMine: false,
+        remarks: 'Confirm quarterly logistics SLA terms.',
+        enquiry: 'Breakbulk Cargo',
+        port: 'Bengaluru -> Mumbai',
+        creditPeriod: '30 Days',
+      ),
+    ];
+    return _followUpsStore!;
+  }
+
+  Future<List<FollowUpModel>> fetchFollowUps() async {
+    return List<FollowUpModel>.unmodifiable(_ensureFollowUpsStore());
+  }
+
+  Future<DashboardSummary> fetchDashboardSummary() async {
+    final leads = await fetchLeads();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final weekStart = today.subtract(Duration(days: today.weekday - 1));
+
+    final todayLeads = leads.where((l) {
+      final d = DateTime(l.createdAt.year, l.createdAt.month, l.createdAt.day);
+      return d == today;
+    }).length;
+
+    final weekLeads = leads.where((l) {
+      final d = DateTime(l.createdAt.year, l.createdAt.month, l.createdAt.day);
+      return !d.isBefore(weekStart) && !d.isAfter(today);
+    }).length;
+
+    final weeklyDayCounts = List<int>.filled(7, 0);
+    for (final lead in leads) {
+      final d = DateTime(
+        lead.createdAt.year,
+        lead.createdAt.month,
+        lead.createdAt.day,
+      );
+      final diff = d.difference(weekStart).inDays;
+      if (diff >= 0 && diff < 7) {
+        weeklyDayCounts[diff]++;
+      }
+    }
+
+    final followUpCounts = <DateTime, int>{};
+    var todayFollowUps = 0;
+    for (final lead in leads) {
+      final fu = lead.nextFollowUpAt;
+      if (fu != null) {
+        final key = DateTime(fu.year, fu.month, fu.day);
+        followUpCounts[key] = (followUpCounts[key] ?? 0) + 1;
+        if (key == today) {
+          todayFollowUps++;
+        }
+      }
+    }
+
+    return DashboardSummary(
+      totalUsers: 4,
+      activeUsers: 3,
+      usersGrowthPercent: 100.0,
+      totalLeads: leads.length,
+      weeklyLeadsCount: weekLeads,
+      leadsGrowthPercent: 25.0,
+      todayLeadsAdded: todayLeads,
+      monthlyLeadsCount: leads.length,
+      todayLeadsGrowthPercent: 16.5,
+      todayFollowUps: todayFollowUps,
+      followUpsGrowthPercent: 12.0,
+      thisWeekTotal: weekLeads,
+      weeklyDayCounts: weeklyDayCounts,
+      followUpCountsByDate: followUpCounts,
+    );
+  }
+
+  Future<List<NotificationItem>> fetchNotifications() async {
+    final now = DateTime.now();
+    return [
+      NotificationItem(
+        id: 'notif_1',
+        title: '2 New Leads Added Today',
+        body: 'Aravind Logistics and Meena Exports were added to your pipeline.',
+        createdAt: now.subtract(const Duration(minutes: 12)),
+        category: NotificationCategory.lead,
+      ),
+      NotificationItem(
+        id: 'notif_2',
+        title: 'Today Follow-Up Reminder',
+        body: 'Aravind Logistics follow-up is scheduled for 4:00 PM today.',
+        createdAt: now.subtract(const Duration(hours: 2)),
+        category: NotificationCategory.followup,
+      ),
+    ];
+  }
+}
