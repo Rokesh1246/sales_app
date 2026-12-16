@@ -150,8 +150,50 @@ void main() {
       expect(find.text('My Employees'), findsOneWidget);
       expect(find.text('win web'), findsOneWidget);
       expect(find.text('win@gmail.com'), findsOneWidget);
+      expect(find.text('Active'), findsWidgets);
+      expect(find.text('Inactive'), findsOneWidget);
       expect(find.text('Add Employee'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
+
+      // Toggle to Grid view and verify cards render cleanly
+      await tester.tap(find.byTooltip('Grid view'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GridView), findsOneWidget);
+      expect(find.text('Arun Kumar'), findsOneWidget);
+
+      // Tap Arun Kumar to open centered Details dialog with Call & Edit buttons
+      await tester.ensureVisible(find.text('Arun Kumar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Arun Kumar'));
+      await tester.pumpAndSettle();
+      final detailsDialog = find.byType(Dialog);
+      expect(
+        find.descendant(of: detailsDialog, matching: find.text('Call')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: detailsDialog,
+          matching: find.text('+91 97901 44556'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: detailsDialog,
+          matching: find.text('arun@saas.app'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+
+      // Switch back to List view
+      await tester.ensureVisible(find.byTooltip('List view'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('List view'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GridView), findsNothing);
 
       // Add a new employee
       await tester.tap(find.text('Add Employee'));
@@ -189,11 +231,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Priya Sharma'), findsOneWidget);
 
-      // Select first employee checkbox and Delete Selected
-      await tester.tap(find.byType(Checkbox).at(1));
+      // Confirm no multi-select checkboxes exist on Employee screen
+      expect(find.byType(Checkbox), findsNothing);
+
+      // Delete Priya Sharma from the Edit Employee dialog
+      await tester.tap(find.text('Edit').first);
       await tester.pumpAndSettle();
-      expect(find.text('Delete Selected (1)'), findsOneWidget);
-      await tester.tap(find.text('Delete Selected (1)'));
+      await tester.tap(find.byTooltip('Delete Employee'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
       await tester.pumpAndSettle();

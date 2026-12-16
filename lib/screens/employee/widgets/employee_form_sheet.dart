@@ -31,6 +31,7 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
   late final TextEditingController _lastNameCtrl;
   late final TextEditingController _emailCtrl;
   late final TextEditingController _phoneCtrl;
+  late final TextEditingController _avatarUrlCtrl;
   late bool _isActive;
 
   bool get _isEdit => widget.employee != null;
@@ -43,6 +44,7 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
     _lastNameCtrl = TextEditingController(text: emp?.lastName ?? '');
     _emailCtrl = TextEditingController(text: emp?.email ?? '');
     _phoneCtrl = TextEditingController(text: emp?.phone ?? '');
+    _avatarUrlCtrl = TextEditingController(text: emp?.avatarUrl ?? '');
     _isActive = emp?.isActive ?? true;
   }
 
@@ -52,6 +54,7 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
     _lastNameCtrl.dispose();
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
+    _avatarUrlCtrl.dispose();
     super.dispose();
   }
 
@@ -69,6 +72,9 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
           lastName: _lastNameCtrl.text.trim(),
           email: _emailCtrl.text.trim(),
           phone: _phoneCtrl.text.trim(),
+          avatarUrl: _avatarUrlCtrl.text.trim().isEmpty
+              ? null
+              : _avatarUrlCtrl.text.trim(),
           isActive: _isActive,
         ),
       );
@@ -78,6 +84,7 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
         lastName: _lastNameCtrl.text,
         email: _emailCtrl.text,
         phone: _phoneCtrl.text,
+        avatarUrl: _avatarUrlCtrl.text,
         isActive: _isActive,
       );
     }
@@ -229,8 +236,15 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
                 TextFormField(
                   controller: _phoneCtrl,
                   keyboardType: TextInputType.phone,
-                  textInputAction: TextInputAction.done,
+                  textInputAction: TextInputAction.next,
                   decoration: _inputDecoration('Phone no.'),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _avatarUrlCtrl,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.done,
+                  decoration: _inputDecoration('Profile Image URL (optional)'),
                 ),
                 const SizedBox(height: 12),
                 Container(

@@ -1,4 +1,4 @@
-/// Employee record model matching the backend payload and My Employees table.
+/// Employee record model matching the backend payload and My Employees views.
 class EmployeeModel {
   const EmployeeModel({
     required this.id,
@@ -9,6 +9,7 @@ class EmployeeModel {
     required this.isActive,
     required this.createdAt,
     this.role = 'Employee',
+    this.avatarUrl,
   });
 
   final String id;
@@ -19,8 +20,16 @@ class EmployeeModel {
   final bool isActive;
   final DateTime createdAt;
   final String role;
+  final String? avatarUrl;
 
   String get fullName => '$firstName $lastName'.trim();
+
+  String get initials {
+    final f = firstName.isNotEmpty ? firstName[0].toUpperCase() : '';
+    final l = lastName.isNotEmpty ? lastName[0].toUpperCase() : '';
+    final combined = '$f$l'.trim();
+    return combined.isEmpty ? 'E' : combined;
+  }
 
   factory EmployeeModel.fromJson(Map<String, dynamic> json) {
     return EmployeeModel(
@@ -37,6 +46,7 @@ class EmployeeModel {
           ) ??
           DateTime.now(),
       role: (json['role'] ?? 'Employee').toString(),
+      avatarUrl: (json['avatar_url'] ?? json['avatarUrl'])?.toString(),
     );
   }
 
@@ -50,6 +60,7 @@ class EmployeeModel {
       'is_active': isActive,
       'created_at': createdAt.toIso8601String(),
       'role': role,
+      'avatar_url': avatarUrl,
     };
   }
 
@@ -62,6 +73,7 @@ class EmployeeModel {
     bool? isActive,
     DateTime? createdAt,
     String? role,
+    String? avatarUrl,
   }) {
     return EmployeeModel(
       id: id ?? this.id,
@@ -72,6 +84,7 @@ class EmployeeModel {
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
       role: role ?? this.role,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
     );
   }
 }

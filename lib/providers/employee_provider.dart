@@ -18,6 +18,7 @@ class EmployeeProvider extends ChangeNotifier {
   final Set<String> _selectedIds = <String>{};
   String _searchQuery = '';
   int _currentPage = 1;
+  bool _isGridView = false;
   bool _isLoading = false;
   bool _isSaving = false;
   String? _errorMessage;
@@ -26,6 +27,7 @@ class EmployeeProvider extends ChangeNotifier {
   Set<String> get selectedIds => Set.unmodifiable(_selectedIds);
   String get searchQuery => _searchQuery;
   int get currentPage => _currentPage;
+  bool get isGridView => _isGridView;
   bool get isLoading => _isLoading;
   bool get isSaving => _isSaving;
   String? get errorMessage => _errorMessage;
@@ -84,6 +86,12 @@ class EmployeeProvider extends ChangeNotifier {
     }
   }
 
+  void setGridView(bool grid) {
+    if (_isGridView == grid) return;
+    _isGridView = grid;
+    notifyListeners();
+  }
+
   void setSearchQuery(String query) {
     _searchQuery = query;
     _currentPage = 1;
@@ -125,6 +133,7 @@ class EmployeeProvider extends ChangeNotifier {
     required String email,
     required String phone,
     required bool isActive,
+    String? avatarUrl,
   }) async {
     _isSaving = true;
     _errorMessage = null;
@@ -136,6 +145,7 @@ class EmployeeProvider extends ChangeNotifier {
         email: email,
         phone: phone,
         isActive: isActive,
+        avatarUrl: avatarUrl,
       );
       _employees = await _repository.fetchEmployees();
       _currentPage = 1;

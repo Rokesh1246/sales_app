@@ -29,10 +29,30 @@ class SalesRepository {
       firstName: 'win',
       lastName: 'web',
       email: 'win@gmail.com',
-      phone: '',
+      phone: '+91 98401 00001',
       isActive: true,
       createdAt: DateTime(2026, 12, 16, 18, 4, 24),
       role: 'Admin',
+    ),
+    EmployeeModel(
+      id: 'emp_002',
+      firstName: 'Meena',
+      lastName: 'Devi',
+      email: 'meena@saas.app',
+      phone: '+91 98402 88990',
+      isActive: true,
+      createdAt: DateTime(2026, 12, 15, 11, 20, 0),
+      role: 'Sales Executive',
+    ),
+    EmployeeModel(
+      id: 'emp_003',
+      firstName: 'Arun',
+      lastName: 'Kumar',
+      email: 'arun@saas.app',
+      phone: '+91 97901 44556',
+      isActive: false,
+      createdAt: DateTime(2026, 12, 12, 15, 10, 0),
+      role: 'Sales Executive',
     ),
   ];
 
@@ -46,7 +66,10 @@ class SalesRepository {
     required String email,
     required String phone,
     required bool isActive,
+    String? avatarUrl,
   }) async {
+    final cleanAvatar =
+        avatarUrl?.trim().isEmpty ?? true ? null : avatarUrl!.trim();
     final created = EmployeeModel(
       id: 'emp_${DateTime.now().microsecondsSinceEpoch}',
       firstName: firstName.trim(),
@@ -55,6 +78,7 @@ class SalesRepository {
       phone: phone.trim(),
       isActive: isActive,
       createdAt: DateTime.now(),
+      avatarUrl: cleanAvatar,
     );
     _employeesStore.insert(0, created);
     return created;
