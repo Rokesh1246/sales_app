@@ -1,25 +1,76 @@
+import 'dart:typed_data';
+
 import '../models/dashboard_summary.dart';
 import '../models/employee_model.dart';
 import '../models/followup_model.dart';
+import '../models/lead_form_field_model.dart';
 import '../models/lead_model.dart';
 import '../models/notification_item.dart';
+import '../models/user_mapping_model.dart';
 import '../models/user_profile.dart';
+import 'api_client.dart';
 
-/// Repository/service abstraction for Sales CRM data.
-/// Replace method internals with REST/GraphQL API calls when backend endpoints are ready.
+/// Repository/service abstraction for Sales CRM data backed by [ApiClient].
 class SalesRepository {
+  SalesRepository({ApiClient? apiClient})
+      : apiClient = apiClient ?? ApiClient();
+
+  final ApiClient apiClient;
+
+  String? get accessToken => apiClient.accessToken;
+  String? get refreshToken => apiClient.refreshToken;
+  Map<String, String> get authHeaders => apiClient.buildHeaders();
+
+  Future<AuthTokens> loginWithJwt({
+    required String email,
+    required String password,
+  }) {
+    return apiClient.login(email: email, password: password);
+  }
+
+  void clearAuthTokens() => apiClient.clearTokens();
   Future<UserProfile> fetchProfile() async {
     return const UserProfile(
       id: 'usr_001',
       name: 'Win Web',
       email: 'win@gmail.com',
+      phone: '+91 98401 00001',
       role: 'Admin',
-      companyName: 'SAAS',
-      logoText: 'SAAS',
+      department: 'Sales & Operations',
+      companyName: 'SalesPro',
+      logoText: 'SalesPro',
       isAdmin: true,
       permissions: ['manage_employees'],
       planName: 'Active Business Plan',
     );
+  }
+
+  Future<PendingProfileUpdate> submitProfileUpdateForTlApproval({
+    required String currentUserName,
+    required String name,
+    required String email,
+    required String department,
+    required String companyName,
+  }) async {
+    final request = PendingProfileUpdate(
+      name: name.trim(),
+      email: email.trim(),
+      department: department.trim(),
+      companyName: companyName.trim(),
+      requestedAt: DateTime.now(),
+    );
+    _ensureNotificationsStore().insert(
+      0,
+      NotificationItem(
+        id: 'notif_${DateTime.now().microsecondsSinceEpoch}',
+        title: 'Profile Update Sent for TL Approval',
+        body:
+            '$currentUserName requested profile changes (Name: ${request.name}, Email: ${request.email}). Waiting for Team Lead approval.',
+        createdAt: DateTime.now(),
+        category: NotificationCategory.team,
+      ),
+    );
+    return request;
   }
 
   /// Simulated backend store; replace with HTTP GET/POST/PUT/DELETE endpoints.
@@ -33,6 +84,7 @@ class SalesRepository {
       isActive: true,
       createdAt: DateTime(2026, 12, 16, 18, 4, 24),
       role: 'Admin',
+      branch: 'Branch 1',
     ),
     EmployeeModel(
       id: 'emp_002',
@@ -43,6 +95,7 @@ class SalesRepository {
       isActive: true,
       createdAt: DateTime(2026, 12, 15, 11, 20, 0),
       role: 'Sales Executive',
+      branch: 'Branch 1',
     ),
     EmployeeModel(
       id: 'emp_003',
@@ -53,8 +106,53 @@ class SalesRepository {
       isActive: false,
       createdAt: DateTime(2026, 12, 12, 15, 10, 0),
       role: 'Sales Executive',
+      branch: 'Branch 2',
     ),
   ];
+
+  final List<UserMappingModel> _mappingsStore = [];
+
+  Future<List<UserMappingModel>> fetchUserMappings() async {
+    return List<UserMappingModel>.unmodifiable(_mappingsStore);
+  }
+
+  Future<UserMappingModel> saveUserMapping({
+    required String parentUserId,
+    required List<String> mappedUserIds,
+    String? branch,
+  }) async {
+    final cleanedIds = mappedUserIds
+        .where((id) => id != parentUserId)
+        .toSet()
+        .toList();
+    final existingIdx = _mappingsStore.indexWhere(
+      (m) => m.parentUserId == parentUserId,
+    );
+    if (existingIdx != -1) {
+      final updated = _mappingsStore[existingIdx].copyWith(
+        mappedUserIds: List<String>.unmodifiable(cleanedIds),
+        branch: branch,
+        clearBranch: branch == null,
+        updatedAt: DateTime.now(),
+      );
+      _mappingsStore[existingIdx] = updated;
+      return updated;
+    }
+
+    final created = UserMappingModel(
+      id: 'map_${DateTime.now().microsecondsSinceEpoch}',
+      parentUserId: parentUserId,
+      mappedUserIds: List<String>.unmodifiable(cleanedIds),
+      branch: branch,
+      updatedAt: DateTime.now(),
+    );
+    _mappingsStore.insert(0, created);
+    return created;
+  }
+
+  Future<void> deleteUserMapping(String id) async {
+    _mappingsStore.removeWhere((m) => m.id == id);
+  }
 
   Future<List<EmployeeModel>> fetchEmployees() async {
     return List<EmployeeModel>.unmodifiable(_employeesStore);
@@ -66,10 +164,18 @@ class SalesRepository {
     required String email,
     required String phone,
     required bool isActive,
+    String role = 'Sales Executive',
+    String? department,
+    String? address,
     String? avatarUrl,
+    Uint8List? avatarBytes,
   }) async {
     final cleanAvatar =
         avatarUrl?.trim().isEmpty ?? true ? null : avatarUrl!.trim();
+    final cleanDept =
+        department?.trim().isEmpty ?? true ? null : department!.trim();
+    final cleanAddress =
+        address?.trim().isEmpty ?? true ? null : address!.trim();
     final created = EmployeeModel(
       id: 'emp_${DateTime.now().microsecondsSinceEpoch}',
       firstName: firstName.trim(),
@@ -78,7 +184,11 @@ class SalesRepository {
       phone: phone.trim(),
       isActive: isActive,
       createdAt: DateTime.now(),
+      role: role.trim().isEmpty ? 'Sales Executive' : role.trim(),
+      department: cleanDept,
+      address: cleanAddress,
       avatarUrl: cleanAvatar,
+      avatarBytes: avatarBytes,
     );
     _employeesStore.insert(0, created);
     return created;
@@ -177,7 +287,7 @@ class SalesRepository {
         leadLevel: 'Medium',
         status: 'Qualified',
         source: 'Walk-in',
-        assignedTo: 'Win Web',
+        assignedTo: 'Meena Devi',
         createdAt: today.subtract(const Duration(days: 4)),
         nextFollowUpAt: today.subtract(const Duration(days: 1)),
         notes: 'Needs updated warehouse tariff sheet',
@@ -218,8 +328,16 @@ class SalesRepository {
     String status = 'New',
     String source = 'Manual',
     String assignedTo = 'Win Web',
+    Map<String, String> customFieldValues = const {},
   }) async {
     final store = _ensureLeadsStore();
+    final cleanedCustomFields = <String, String>{};
+    for (final entry in customFieldValues.entries) {
+      final trimmed = entry.value.trim();
+      if (trimmed.isNotEmpty) {
+        cleanedCustomFields[entry.key] = trimmed;
+      }
+    }
     final created = LeadModel(
       id: 'ld_${DateTime.now().microsecondsSinceEpoch}',
       companyName: companyName.trim(),
@@ -236,6 +354,7 @@ class SalesRepository {
       source: source,
       assignedTo: assignedTo,
       createdAt: DateTime.now(),
+      customFieldValues: Map<String, String>.unmodifiable(cleanedCustomFields),
     );
     store.insert(0, created);
     if (nextFollowUpAt != null) {
@@ -273,13 +392,16 @@ class SalesRepository {
     required LeadModel lead,
     required DateTime nextFollowUpAt,
     String? followUpNotes,
+    String? status,
     String employeeName = 'Win Web',
+    bool isReschedule = false,
   }) async {
     final cleanNotes =
         followUpNotes?.trim().isEmpty ?? true ? null : followUpNotes!.trim();
     final updated = lead.copyWith(
       nextFollowUpAt: nextFollowUpAt,
       followUpNotes: cleanNotes,
+      status: status ?? lead.status,
     );
     await updateLead(updated);
 
@@ -295,7 +417,7 @@ class SalesRepository {
         clientEmail: updated.email,
         clientPhone: updated.phone,
         scheduledAt: DateTime.now(),
-        status: 'Scheduled',
+        status: isReschedule ? 'Rescheduled' : 'Scheduled',
         isMine: true,
         remarks: cleanNotes ?? updated.notes,
       ),
@@ -307,6 +429,47 @@ class SalesRepository {
     final store = _ensureLeadsStore();
     final idSet = ids.toSet();
     store.removeWhere((e) => idSet.contains(e.id));
+  }
+
+  final List<LeadFormFieldModel> _leadFormFieldsStore = [];
+
+  Future<List<LeadFormFieldModel>> fetchLeadFormFields() async {
+    return List<LeadFormFieldModel>.unmodifiable(_leadFormFieldsStore);
+  }
+
+  Future<LeadFormFieldModel> createLeadFormField({
+    required String name,
+    String? groupName,
+    required LeadFieldAnswerType answerType,
+    required bool isRequired,
+    required bool showOnLeadForm,
+  }) async {
+    final cleanGroup = groupName?.trim();
+    final created = LeadFormFieldModel(
+      id: 'fld_${DateTime.now().microsecondsSinceEpoch}',
+      name: name.trim(),
+      groupName: (cleanGroup == null || cleanGroup.isEmpty) ? null : cleanGroup,
+      answerType: answerType,
+      isRequired: isRequired,
+      showOnLeadForm: showOnLeadForm,
+      createdAt: DateTime.now(),
+    );
+    _leadFormFieldsStore.add(created);
+    return created;
+  }
+
+  Future<LeadFormFieldModel> updateLeadFormField(
+    LeadFormFieldModel field,
+  ) async {
+    final index = _leadFormFieldsStore.indexWhere((f) => f.id == field.id);
+    if (index != -1) {
+      _leadFormFieldsStore[index] = field;
+    }
+    return field;
+  }
+
+  Future<void> deleteLeadFormField(String id) async {
+    _leadFormFieldsStore.removeWhere((f) => f.id == id);
   }
 
   List<FollowUpModel>? _followUpsStore;
@@ -355,13 +518,13 @@ class SalesRepository {
         leadId: 'ld_105',
         leadName: 'Lakshmi',
         companyName: 'South Coast Shipping',
-        nextFollowUpAt: today.add(const Duration(days: 3, hours: 15)),
-        employeeName: 'Win Web',
+        nextFollowUpAt: today.subtract(const Duration(days: 1)),
+        employeeName: 'Meena Devi',
         clientEmail: 'lakshmi@southcoast.in',
         clientPhone: '+91 94441 99001',
         scheduledAt: today.subtract(const Duration(days: 2, hours: -15)),
-        status: 'Completed',
-        isMine: true,
+        status: 'Pending',
+        isMine: false,
         remarks: 'Shared warehouse tariff PDF on WhatsApp.',
         enquiry: 'Warehousing',
         port: 'Coimbatore -> Cochin',
@@ -426,6 +589,85 @@ class SalesRepository {
     return List<FollowUpModel>.unmodifiable(_ensureFollowUpsStore());
   }
 
+  Future<FollowUpModel> sendFollowUpReminder(
+    FollowUpModel followUp, {
+    String? customMessage,
+  }) async {
+    final store = _ensureFollowUpsStore();
+    final index = store.indexWhere((f) => f.id == followUp.id);
+    final updated = followUp.copyWith(
+      reminderSentAt: DateTime.now(),
+      reminderCount: followUp.reminderCount + 1,
+    );
+    if (index != -1) {
+      store[index] = updated;
+    }
+
+    final noteText = (customMessage ?? '').trim();
+    final body = noteText.isNotEmpty
+        ? 'Reminder sent to ${updated.employeeName} for ${updated.companyName} (${updated.leadName}): $noteText'
+        : 'Reminder sent to ${updated.employeeName} for ${updated.companyName} (${updated.leadName}) — Status: ${updated.status}.';
+
+    _ensureNotificationsStore().insert(
+      0,
+      NotificationItem(
+        id: 'notif_${DateTime.now().microsecondsSinceEpoch}',
+        title: 'Follow-Up Reminder Sent to ${updated.employeeName}',
+        body: body,
+        createdAt: DateTime.now(),
+        category: NotificationCategory.team,
+      ),
+    );
+    return updated;
+  }
+
+  Future<int> sendBulkFollowUpReminders(List<FollowUpModel> items) async {
+    var sent = 0;
+    for (final item in items) {
+      if (!item.isCompleted) {
+        await sendFollowUpReminder(item);
+        sent++;
+      }
+    }
+    return sent;
+  }
+
+  /// Transfers all leads and follow-ups assigned to [fromEmployeeName]
+  /// over to [toEmployeeName] when an employee is deactivated or tasks are shared.
+  Future<({int leadsUpdated, int followUpsUpdated})> reassignEmployeeTasks({
+    required String fromEmployeeName,
+    required String toEmployeeName,
+    bool toIsCurrentUser = false,
+  }) async {
+    final fromNorm = fromEmployeeName.trim().toLowerCase();
+    final targetName = toEmployeeName.trim();
+    var leadsUpdated = 0;
+    var followUpsUpdated = 0;
+
+    final leads = _ensureLeadsStore();
+    for (var i = 0; i < leads.length; i++) {
+      final assigned = (leads[i].assignedTo ?? '').trim().toLowerCase();
+      if (assigned == fromNorm) {
+        leads[i] = leads[i].copyWith(assignedTo: targetName);
+        leadsUpdated++;
+      }
+    }
+
+    final followUps = _ensureFollowUpsStore();
+    for (var i = 0; i < followUps.length; i++) {
+      final owner = followUps[i].employeeName.trim().toLowerCase();
+      if (owner == fromNorm) {
+        followUps[i] = followUps[i].copyWith(
+          employeeName: targetName,
+          isMine: toIsCurrentUser,
+        );
+        followUpsUpdated++;
+      }
+    }
+
+    return (leadsUpdated: leadsUpdated, followUpsUpdated: followUpsUpdated);
+  }
+
   Future<DashboardSummary> fetchDashboardSummary() async {
     final leads = await fetchLeads();
     final now = DateTime.now();
@@ -486,9 +728,12 @@ class SalesRepository {
     );
   }
 
-  Future<List<NotificationItem>> fetchNotifications() async {
+  List<NotificationItem>? _notificationsStore;
+
+  List<NotificationItem> _ensureNotificationsStore() {
+    if (_notificationsStore != null) return _notificationsStore!;
     final now = DateTime.now();
-    return [
+    _notificationsStore = [
       NotificationItem(
         id: 'notif_1',
         title: '2 New Leads Added Today',
@@ -504,5 +749,10 @@ class SalesRepository {
         category: NotificationCategory.followup,
       ),
     ];
+    return _notificationsStore!;
+  }
+
+  Future<List<NotificationItem>> fetchNotifications() async {
+    return List<NotificationItem>.unmodifiable(_ensureNotificationsStore());
   }
 }

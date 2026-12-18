@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/widgets/app_dot_loader.dart';
+import '../../../models/lead_form_field_model.dart';
 import '../../../models/lead_model.dart';
 import '../../../providers/dashboard_provider.dart';
 import '../../../providers/lead_provider.dart';
@@ -35,9 +37,11 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
   late final TextEditingController _addressCtrl;
   late final TextEditingController _remarksCtrl;
   late final TextEditingController _followUpNotesCtrl;
+  final Map<String, TextEditingController> _customCtrls = {};
   late String _status;
   late String _leadLevel;
   DateTime? _nextFollowUpDate;
+  TimeOfDay _nextFollowUpTime = const TimeOfDay(hour: 10, minute: 0);
 
   bool get _isEdit => widget.lead != null;
 
@@ -54,9 +58,18 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
     _followUpNotesCtrl = TextEditingController(
       text: lead?.followUpNotes ?? '',
     );
+    final customFields = context.read<LeadProvider>().activeFormFields;
+    for (final field in customFields) {
+      _customCtrls[field.id] = TextEditingController(
+        text: lead?.customFieldValues[field.id] ?? '',
+      );
+    }
     _status = lead?.status ?? 'New';
     _leadLevel = lead?.leadLevel ?? 'Medium';
     _nextFollowUpDate = lead?.nextFollowUpAt;
+    if (lead?.nextFollowUpAt != null) {
+      _nextFollowUpTime = TimeOfDay.fromDateTime(lead!.nextFollowUpAt!);
+    }
   }
 
   @override
@@ -68,7 +81,19 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
     _addressCtrl.dispose();
     _remarksCtrl.dispose();
     _followUpNotesCtrl.dispose();
+    for (final ctrl in _customCtrls.values) {
+      ctrl.dispose();
+    }
     super.dispose();
+  }
+
+  TextEditingController _controllerForCustomField(LeadFormFieldModel field) {
+    return _customCtrls.putIfAbsent(
+      field.id,
+      () => TextEditingController(
+        text: widget.lead?.customFieldValues[field.id] ?? '',
+      ),
+    );
   }
 
   Future<void> _pickNextFollowUpDate() async {
@@ -80,8 +105,44 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
       lastDate: DateTime(2035),
     );
     if (picked != null && mounted) {
-      setState(() => _nextFollowUpDate = picked);
+      setState(() {
+        _nextFollowUpDate = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _nextFollowUpTime.hour,
+          _nextFollowUpTime.minute,
+        );
+      });
     }
+  }
+
+  Future<void> _pickNextFollowUpTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _nextFollowUpTime,
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _nextFollowUpTime = picked;
+        if (_nextFollowUpDate != null) {
+          _nextFollowUpDate = DateTime(
+            _nextFollowUpDate!.year,
+            _nextFollowUpDate!.month,
+            _nextFollowUpDate!.day,
+            picked.hour,
+            picked.minute,
+          );
+        }
+      });
+    }
+  }
+
+  String _formatTimeOfDay(TimeOfDay time) {
+    final hour12 = time.hour % 12 == 0 ? 12 : time.hour % 12;
+    final min = time.minute.toString().padLeft(2, '0');
+    final period = time.hour >= 12 ? 'PM' : 'AM';
+    return '$hour12:$min $period';
   }
 
   Future<void> _submit() async {
@@ -91,6 +152,18 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
     final userName = context.read<ProfileProvider>().profile.name;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+
+    final customValues = Map<String, String>.from(
+      widget.lead?.customFieldValues ?? const {},
+    );
+    for (final field in leadProvider.activeFormFields) {
+      final val = _customCtrls[field.id]?.text.trim() ?? '';
+      if (val.isEmpty) {
+        customValues.remove(field.id);
+      } else {
+        customValues[field.id] = val;
+      }
+    }
 
     final bool ok;
     if (_isEdit) {
@@ -113,6 +186,7 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
               ? null
               : _followUpNotesCtrl.text.trim(),
           status: _status,
+          customFieldValues: Map<String, String>.unmodifiable(customValues),
         ),
       );
     } else {
@@ -128,6 +202,7 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
         followUpNotes: _followUpNotesCtrl.text,
         status: _status,
         assignedTo: userName,
+        customFieldValues: Map<String, String>.unmodifiable(customValues),
       );
     }
 
@@ -347,57 +422,112 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
                     decoration: _inputDecoration('Enter remarks'),
                   ),
                   const SizedBox(height: 12),
-                  const _FieldLabel('Next Follow-up Date'),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: _pickNextFollowUpDate,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.event_available_outlined,
-                            size: 18,
-                            color: AppColors.primary,
+                  const _FieldLabel('Next Follow-up Date & Time'),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: _pickNextFollowUpDate,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 11,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.event_available_outlined,
+                                  size: 18,
+                                  color: AppColors.primary,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _nextFollowUpDate != null
+                                        ? DateRangeBar.formatShort(
+                                            _nextFollowUpDate!,
+                                          )
+                                        : 'Select next follow-up date',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: _nextFollowUpDate != null
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                      color: _nextFollowUpDate != null
+                                          ? AppColors.textPrimary
+                                          : AppColors.textMuted,
+                                    ),
+                                  ),
+                                ),
+                                if (_nextFollowUpDate != null)
+                                  InkWell(
+                                    onTap: () => setState(
+                                      () => _nextFollowUpDate = null,
+                                    ),
+                                    child: const Icon(
+                                      Icons.close_rounded,
+                                      size: 17,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _nextFollowUpDate != null
-                                  ? DateRangeBar.formatShort(_nextFollowUpDate!)
-                                  : 'Select next follow-up date',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: _nextFollowUpDate != null
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: _nextFollowUpDate != null
-                                    ? AppColors.textPrimary
-                                    : AppColors.textMuted,
+                        ),
+                      ),
+                      if (_nextFollowUpDate != null) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: _pickNextFollowUpTime,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 11,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.surface,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.access_time_rounded,
+                                    size: 16,
+                                    color: AppColors.primary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      _formatTimeOfDay(_nextFollowUpTime),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                          if (_nextFollowUpDate != null)
-                            InkWell(
-                              onTap: () =>
-                                  setState(() => _nextFollowUpDate = null),
-                              child: const Icon(
-                                Icons.close_rounded,
-                                size: 17,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 12),
                   const _FieldLabel('Follow-up Notes'),
@@ -428,6 +558,10 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
                       }
                     },
                   ),
+                  if (provider.activeFormFields.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    ..._buildDynamicFieldSections(provider.activeFormFields),
+                  ],
                   const SizedBox(height: 18),
                   SizedBox(
                     width: double.infinity,
@@ -443,14 +577,7 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
                         ),
                       ),
                       child: provider.isSaving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
+                          ? const AppDotLoader.button()
                           : Text(
                               _isEdit ? 'Save Changes' : 'Save Lead',
                               style: const TextStyle(
@@ -499,6 +626,210 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
     );
+  }
+
+  List<Widget> _buildDynamicFieldSections(List<LeadFormFieldModel> fields) {
+    final grouped = <String, List<LeadFormFieldModel>>{};
+    for (final field in fields) {
+      final key = field.normalizedGroupName;
+      grouped.putIfAbsent(key, () => []).add(field);
+    }
+
+    final widgets = <Widget>[];
+    for (final entry in grouped.entries) {
+      final groupTitle =
+          entry.key.isEmpty ? 'Additional Fields' : entry.key;
+      widgets.add(
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+          decoration: BoxDecoration(
+            color: AppColors.background,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                groupTitle,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (var i = 0; i < entry.value.length; i++) ...[
+                _buildDynamicFieldInput(entry.value[i]),
+                if (i < entry.value.length - 1) const SizedBox(height: 12),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+    return widgets;
+  }
+
+  Widget _buildDynamicFieldInput(LeadFormFieldModel field) {
+    final ctrl = _controllerForCustomField(field);
+
+    if (field.answerType == LeadFieldAnswerType.date) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _FieldLabel(field.name, isRequired: field.isRequired),
+          FormField<String>(
+            initialValue: ctrl.text,
+            validator: (value) {
+              if (field.isRequired && (value == null || value.trim().isEmpty)) {
+                return '${field.name} is required';
+              }
+              return null;
+            },
+            builder: (formState) {
+              final hasValue = ctrl.text.trim().isNotEmpty;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: DateTime.now(),
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime(2050),
+                      );
+                      if (picked != null && mounted) {
+                        final formatted = DateRangeBar.formatShort(picked);
+                        ctrl.text = formatted;
+                        formState.didChange(formatted);
+                        setState(() {});
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 11,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: formState.hasError
+                              ? AppColors.danger
+                              : AppColors.border,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.calendar_today_outlined,
+                            size: 16,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              hasValue ? ctrl.text : 'Select ${field.name}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: hasValue
+                                    ? AppColors.textPrimary
+                                    : AppColors.textMuted,
+                                fontWeight: hasValue
+                                    ? FontWeight.w500
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                          if (hasValue)
+                            InkWell(
+                              onTap: () {
+                                ctrl.clear();
+                                formState.didChange('');
+                                setState(() {});
+                              },
+                              child: const Icon(
+                                Icons.close_rounded,
+                                size: 17,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (formState.hasError)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 12, top: 6),
+                      child: Text(
+                        formState.errorText!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      );
+    }
+
+    final keyboardType = switch (field.answerType) {
+      LeadFieldAnswerType.number =>
+        const TextInputType.numberWithOptions(decimal: true),
+      LeadFieldAnswerType.email => TextInputType.emailAddress,
+      LeadFieldAnswerType.phone => TextInputType.phone,
+      LeadFieldAnswerType.longText => TextInputType.multiline,
+      LeadFieldAnswerType.text || LeadFieldAnswerType.date => TextInputType.text,
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _FieldLabel(field.name, isRequired: field.isRequired),
+        TextFormField(
+          controller: ctrl,
+          keyboardType: keyboardType,
+          maxLines: field.answerType == LeadFieldAnswerType.longText ? 3 : 1,
+          textInputAction: TextInputAction.next,
+          decoration: _inputDecoration('Enter ${field.name}'),
+          validator: (value) => _validateCustomField(field, value),
+        ),
+      ],
+    );
+  }
+
+  String? _validateCustomField(LeadFormFieldModel field, String? value) {
+    final trimmed = (value ?? '').trim();
+    if (field.isRequired && trimmed.isEmpty) {
+      return '${field.name} is required';
+    }
+    if (trimmed.isEmpty) return null;
+
+    switch (field.answerType) {
+      case LeadFieldAnswerType.number:
+        if (num.tryParse(trimmed) == null) {
+          return 'Enter a valid number for ${field.name}';
+        }
+        return null;
+      case LeadFieldAnswerType.email:
+        if (!trimmed.contains('@') || !trimmed.contains('.')) {
+          return 'Enter a valid email address';
+        }
+        return null;
+      case LeadFieldAnswerType.text:
+      case LeadFieldAnswerType.longText:
+      case LeadFieldAnswerType.phone:
+      case LeadFieldAnswerType.date:
+        return null;
+    }
   }
 }
 

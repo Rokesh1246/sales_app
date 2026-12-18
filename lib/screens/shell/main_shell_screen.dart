@@ -5,6 +5,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_routes.dart';
 import '../../core/widgets/app_drawer.dart';
 import '../../core/widgets/app_header.dart';
+import '../../core/widgets/app_svg_icon.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../billing/my_plan_screen.dart';
@@ -16,7 +17,7 @@ import '../leads/follow_up_hub_screen.dart';
 import '../leads/lead_settings_screen.dart';
 import '../leads/leads_screen.dart';
 
-/// Root mobile shell providing the branded AppHeader, Drawer, BottomNav, and active screen.
+/// Root mobile shell providing the branded AppHeader, Drawer, BottomNav, back navigation, and active screen.
 class MainShellScreen extends StatefulWidget {
   const MainShellScreen({super.key});
 
@@ -43,79 +44,102 @@ class _MainShellScreenState extends State<MainShellScreen> {
     final selectedTabIndex =
         currentTabPos >= 0 ? currentTabPos : tabSections.length;
 
-    return Scaffold(
-      key: _scaffoldKey,
-      appBar: const AppHeader(),
-      drawer: const AppDrawer(),
-      body: SafeArea(
-        top: false,
-        child: _buildBody(context, nav.currentSection),
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
-              blurRadius: 14,
-              offset: const Offset(0, -3),
-            ),
-          ],
+    return PopScope(
+      canPop: !nav.isDrawerSection,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && nav.isDrawerSection) {
+          nav.goBack();
+        }
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        appBar: const AppHeader(),
+        drawer: const AppDrawer(),
+        body: SafeArea(
+          top: false,
+          child: _buildBody(context, nav.currentSection),
         ),
-        child: NavigationBar(
-          selectedIndex: selectedTabIndex,
-          height: 66,
-          indicatorColor: AppColors.accentGreen.withValues(alpha: 0.14),
-          onDestinationSelected: (index) {
-            if (index == tabSections.length) {
-              _scaffoldKey.currentState?.openDrawer();
-              return;
-            }
-            nav.selectSection(tabSections[index]);
-          },
-          destinations: [
-            const NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(
-                Icons.home_rounded,
-                color: AppColors.accentGreen,
+        bottomNavigationBar: Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.06),
+                blurRadius: 14,
+                offset: const Offset(0, -3),
               ),
-              label: 'Home',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.drive_file_rename_outline_rounded),
-              selectedIcon: Icon(
-                Icons.drive_file_rename_outline_rounded,
-                color: AppColors.accentGreen,
-              ),
-              label: 'Leads',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.history_rounded),
-              selectedIcon: Icon(
-                Icons.history_rounded,
-                color: AppColors.accentGreen,
-              ),
-              label: 'Follow-ups',
-            ),
-            if (canManageEmployees)
+            ],
+          ),
+          child: NavigationBar(
+            selectedIndex: selectedTabIndex,
+            height: 66,
+            indicatorColor: AppColors.accentGreen.withValues(alpha: 0.14),
+            onDestinationSelected: (index) {
+              if (index == tabSections.length) {
+                _scaffoldKey.currentState?.openDrawer();
+                return;
+              }
+              nav.selectSection(tabSections[index]);
+            },
+            destinations: [
               const NavigationDestination(
-                icon: Icon(Icons.groups_outlined),
-                selectedIcon: Icon(
-                  Icons.groups_rounded,
+                icon: AppSvgIcon(
+                  'assets/icons/home.svg',
+                  color: AppColors.textSecondary,
+                ),
+                selectedIcon: AppSvgIcon(
+                  'assets/icons/home.svg',
                   color: AppColors.accentGreen,
                 ),
-                label: 'Employee',
+                label: 'Home',
               ),
-            const NavigationDestination(
-              icon: Icon(Icons.menu_rounded),
-              selectedIcon: Icon(
-                Icons.menu_rounded,
-                color: AppColors.accentGreen,
+              const NavigationDestination(
+                icon: AppSvgIcon(
+                  'assets/icons/leads.svg',
+                  color: AppColors.textSecondary,
+                ),
+                selectedIcon: AppSvgIcon(
+                  'assets/icons/leads.svg',
+                  color: AppColors.accentGreen,
+                ),
+                label: 'Leads',
               ),
-              label: 'More',
-            ),
-          ],
+              const NavigationDestination(
+                icon: AppSvgIcon(
+                  'assets/icons/followups.svg',
+                  color: AppColors.textSecondary,
+                ),
+                selectedIcon: AppSvgIcon(
+                  'assets/icons/followups.svg',
+                  color: AppColors.accentGreen,
+                ),
+                label: 'Follow-ups',
+              ),
+              if (canManageEmployees)
+                const NavigationDestination(
+                  icon: AppSvgIcon(
+                    'assets/icons/employee.svg',
+                    color: AppColors.textSecondary,
+                  ),
+                  selectedIcon: AppSvgIcon(
+                    'assets/icons/employee.svg',
+                    color: AppColors.accentGreen,
+                  ),
+                  label: 'Employee',
+                ),
+              const NavigationDestination(
+                icon: AppSvgIcon(
+                  'assets/icons/more.svg',
+                  color: AppColors.textSecondary,
+                ),
+                selectedIcon: AppSvgIcon(
+                  'assets/icons/more.svg',
+                  color: AppColors.accentGreen,
+                ),
+                label: 'More',
+              ),
+            ],
+          ),
         ),
       ),
     );

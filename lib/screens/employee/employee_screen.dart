@@ -4,15 +4,18 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_routes.dart';
+import '../../core/widgets/app_dot_loader.dart';
 import '../../core/widgets/employee_avatar.dart';
 import '../../models/employee_model.dart';
 import '../../providers/employee_provider.dart';
+import '../../providers/lead_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/profile_provider.dart';
 import 'widgets/employee_form_sheet.dart';
+import 'widgets/reassign_tasks_dialog.dart';
 
-/// Admin-only "My Employees" management screen supporting List & Grid views,
-/// profile images, Active/Inactive status badges, centered details dialog with Call & Edit.
+/// Admin-only "My Employees" management screen in Grid view
+/// with profile images, Active/Inactive badges, and full-screen details with Call & Edit.
 class EmployeeScreen extends StatefulWidget {
   const EmployeeScreen({super.key});
 
@@ -68,130 +71,44 @@ class _EmployeeScreenState extends State<EmployeeScreen> {
     );
   }
 
-  void _showEmployeeDetails(EmployeeModel employee) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: AppColors.surface,
-        surfaceTintColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 420,
-            maxHeight: MediaQuery.of(context).size.height * 0.82,
-          ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Align(
-                  alignment: Alignment.topRight,
-                  child: IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ),
-                EmployeeAvatar(employee: employee, radius: 38),
-                const SizedBox(height: 12),
-                Text(
-                  employee.fullName,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  employee.role,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _ActiveBadge(isActive: employee.isActive),
-                const SizedBox(height: 16),
-                const Divider(),
-                const SizedBox(height: 10),
-                _DetailInfoRow(
-                  icon: Icons.email_outlined,
-                  label: 'Email',
-                  value: employee.email,
-                ),
-                _DetailInfoRow(
-                  icon: Icons.phone_outlined,
-                  label: 'Phone no.',
-                  value: employee.phone.isEmpty ? '—' : employee.phone,
-                ),
-                _DetailInfoRow(
-                  icon: Icons.schedule_rounded,
-                  label: 'Created at',
-                  value: _formatDateTime(employee.createdAt),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: employee.phone.trim().isNotEmpty
-                            ? () => _callEmployee(employee.phone)
-                            : null,
-                        icon: const Icon(Icons.call_rounded, size: 18),
-                        label: const Text(
-                          'Call',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.accentGreen,
-                          foregroundColor: Colors.white,
-                          disabledBackgroundColor: AppColors.divider,
-                          disabledForegroundColor: AppColors.textMuted,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          Navigator.of(dialogContext).pop();
-                          EmployeeFormSheet.show(context, employee: employee);
-                        },
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: const Text(
-                          'Edit',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primary,
-                          side: const BorderSide(color: AppColors.primary),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+  Future<void> _toggleEmployeeActive(EmployeeModel employee) async {
+    final empProvider = context.read<EmployeeProvider>();
+    final leadProvider = context.read<LeadProvider>();
+
+    if (!employee.isActive) {
+      await empProvider.setEmployeeActive(employee, true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${employee.fullName} set to Active')),
+      );
+      return;
+    }
+
+    final counts = countEmployeeTasks(leadProvider, employee.fullName);
+    if (counts.leadsCount > 0 || counts.followUpsCount > 0) {
+      await ReassignTasksDialog.show(
+        context,
+        employee: employee,
+        leadsCount: counts.leadsCount,
+        followUpsCount: counts.followUpsCount,
+        markInactiveAfterShare: true,
+      );
+    } else {
+      await empProvider.setEmployeeActive(employee, false);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${employee.fullName} set to Inactive')),
+      );
+    }
+  }
+
+  void _showEmployeeDetails(EmployeeModel initialEmployee) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => _EmployeeDetailsScreen(
+          initialEmployee: initialEmployee,
+          onToggleActive: _toggleEmployeeActive,
+          onCall: _callEmployee,
         ),
       ),
     );
@@ -205,7 +122,7 @@ class _EmployeeScreenState extends State<EmployeeScreen> {
     }
 
     final provider = context.watch<EmployeeProvider>();
-    final employees = provider.pagedEmployees;
+    final employees = provider.filteredEmployees;
 
     return RefreshIndicator(
       color: AppColors.primary,
@@ -261,38 +178,32 @@ class _EmployeeScreenState extends State<EmployeeScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _ViewModeToggle(
-                isGridView: provider.isGridView,
-                onChanged: provider.setGridView,
-              ),
-              const Spacer(),
-              ElevatedButton.icon(
-                onPressed: () => EmployeeFormSheet.show(context),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text(
-                  'Add Employee',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ElevatedButton.icon(
+              onPressed: () => EmployeeFormSheet.show(context),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text(
+                'Add Employee',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ],
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -383,7 +294,7 @@ class _EmployeeScreenState extends State<EmployeeScreen> {
                 if (provider.isLoading)
                   const Padding(
                     padding: EdgeInsets.all(28),
-                    child: CircularProgressIndicator(),
+                    child: Center(child: AppDotLoader()),
                   )
                 else if (employees.isEmpty)
                   const Padding(
@@ -396,7 +307,7 @@ class _EmployeeScreenState extends State<EmployeeScreen> {
                       ),
                     ),
                   )
-                else if (provider.isGridView)
+                else
                   Padding(
                     padding: const EdgeInsets.all(12),
                     child: GridView.builder(
@@ -408,7 +319,7 @@ class _EmployeeScreenState extends State<EmployeeScreen> {
                         crossAxisCount: 2,
                         mainAxisSpacing: 12,
                         crossAxisSpacing: 12,
-                        childAspectRatio: 0.78,
+                        childAspectRatio: 0.72,
                       ),
                       itemBuilder: (context, index) {
                         final emp = employees[index];
@@ -420,64 +331,9 @@ class _EmployeeScreenState extends State<EmployeeScreen> {
                         );
                       },
                     ),
-                  )
-                else
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: employees.length,
-                    separatorBuilder: (_, _) => const Divider(),
-                    itemBuilder: (context, index) {
-                      final emp = employees[index];
-                      return _EmployeeCardRow(
-                        employee: emp,
-                        onTap: () => _showEmployeeDetails(emp),
-                        onEdit: () =>
-                            EmployeeFormSheet.show(context, employee: emp),
-                      );
-                    },
                   ),
               ],
             ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              IconButton(
-                tooltip: 'Previous page',
-                onPressed: provider.currentPage > 1
-                    ? () => provider.goToPage(provider.currentPage - 1)
-                    : null,
-                icon: const Icon(Icons.chevron_left_rounded),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Text(
-                  '${provider.currentPage}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Next page',
-                onPressed: provider.currentPage < provider.totalPages
-                    ? () => provider.goToPage(provider.currentPage + 1)
-                    : null,
-                icon: const Icon(Icons.chevron_right_rounded),
-              ),
-            ],
           ),
         ],
       ),
@@ -493,142 +349,267 @@ class _EmployeeScreenState extends State<EmployeeScreen> {
   }
 }
 
-class _ViewModeToggle extends StatelessWidget {
-  const _ViewModeToggle({
-    required this.isGridView,
-    required this.onChanged,
+class _EmployeeDetailsScreen extends StatelessWidget {
+  const _EmployeeDetailsScreen({
+    required this.initialEmployee,
+    required this.onToggleActive,
+    required this.onCall,
   });
 
-  final bool isGridView;
-  final ValueChanged<bool> onChanged;
+  final EmployeeModel initialEmployee;
+  final Future<void> Function(EmployeeModel employee) onToggleActive;
+  final Future<void> Function(String phone) onCall;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: 'List view',
-            onPressed: () => onChanged(false),
-            padding: const EdgeInsets.all(6),
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            icon: Icon(
-              Icons.view_list_rounded,
-              size: 19,
-              color: !isGridView ? AppColors.primary : AppColors.textMuted,
+    return Consumer2<EmployeeProvider, LeadProvider>(
+      builder: (context, empProvider, leadProvider, _) {
+        final employee = empProvider.employees.firstWhere(
+          (e) => e.id == initialEmployee.id,
+          orElse: () => initialEmployee,
+        );
+        final counts = countEmployeeTasks(leadProvider, employee.fullName);
+        final totalTasks = counts.leadsCount + counts.followUpsCount;
+
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            backgroundColor: AppColors.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            leading: IconButton(
+              tooltip: 'Back',
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Icon(
+                Icons.arrow_back_rounded,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            title: const Text(
+              'Employee Details',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+              ),
             ),
           ),
-          IconButton(
-            tooltip: 'Grid view',
-            onPressed: () => onChanged(true),
-            padding: const EdgeInsets.all(6),
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            icon: Icon(
-              Icons.grid_view_rounded,
-              size: 19,
-              color: isGridView ? AppColors.primary : AppColors.textMuted,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EmployeeCardRow extends StatelessWidget {
-  const _EmployeeCardRow({
-    required this.employee,
-    required this.onTap,
-    required this.onEdit,
-  });
-
-  final EmployeeModel employee;
-  final VoidCallback onTap;
-  final VoidCallback onEdit;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            EmployeeAvatar(employee: employee, radius: 22),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+          body: SafeArea(
+            top: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: Text(
-                          employee.fullName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
+                      EmployeeAvatar(employee: employee, radius: 40),
+                      const SizedBox(height: 12),
+                      Text(
+                        employee.fullName,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(height: 4),
+                      Text(
+                        employee.role,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       _ActiveBadge(isActive: employee.isActive),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Active Status',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            Switch(
+                              value: employee.isActive,
+                              activeThumbColor: AppColors.accentGreen,
+                              onChanged: (_) => onToggleActive(employee),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    employee.email,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
-                    ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.border),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    employee.phone.isEmpty ? 'No phone' : employee.phone,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.textMuted,
+                  child: Column(
+                    children: [
+                      _DetailInfoRow(
+                        icon: Icons.email_outlined,
+                        label: 'Email',
+                        value: employee.email,
+                      ),
+                      _DetailInfoRow(
+                        icon: Icons.phone_outlined,
+                        label: 'Phone no.',
+                        value: employee.phone.isEmpty ? '—' : employee.phone,
+                      ),
+                      if (employee.department != null &&
+                          employee.department!.isNotEmpty)
+                        _DetailInfoRow(
+                          icon: Icons.apartment_rounded,
+                          label: 'Department',
+                          value: employee.department!,
+                        ),
+                      if (employee.address != null &&
+                          employee.address!.isNotEmpty)
+                        _DetailInfoRow(
+                          icon: Icons.location_on_outlined,
+                          label: 'Address',
+                          value: employee.address!,
+                        ),
+                      _DetailInfoRow(
+                        icon: Icons.assignment_outlined,
+                        label: 'Assigned',
+                        value:
+                            '${counts.leadsCount} Lead(s), ${counts.followUpsCount} Follow-up(s)',
+                      ),
+                      _DetailInfoRow(
+                        icon: Icons.schedule_rounded,
+                        label: 'Created at',
+                        value: _EmployeeScreenState._formatDateTime(
+                          employee.createdAt,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (totalTasks > 0 || !employee.isActive) ...[
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: totalTasks > 0
+                          ? () => ReassignTasksDialog.show(
+                                context,
+                                employee: employee,
+                                leadsCount: counts.leadsCount,
+                                followUpsCount: counts.followUpsCount,
+                                markInactiveAfterShare: false,
+                              )
+                          : null,
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: Text(
+                        'Share Tasks ($totalTasks)',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.warningText,
+                        backgroundColor: AppColors.warningBg,
+                        side: BorderSide(
+                          color: AppColors.warningText.withValues(alpha: 0.4),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
                     ),
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(width: 6),
-            OutlinedButton(
-              onPressed: onEdit,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.textPrimary,
-                side: const BorderSide(color: AppColors.border),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                minimumSize: const Size(48, 32),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: employee.phone.trim().isNotEmpty
+                            ? () => onCall(employee.phone)
+                            : null,
+                        icon: const Icon(Icons.call_rounded, size: 18),
+                        label: const Text(
+                          'Call',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.accentGreen,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: AppColors.divider,
+                          disabledForegroundColor: AppColors.textMuted,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => EmployeeFormSheet.show(
+                          context,
+                          employee: employee,
+                        ),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: const Text(
+                          'Edit',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.primary,
+                          side: const BorderSide(color: AppColors.primary),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              child: const Text(
-                'Edit',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -679,7 +660,7 @@ class _EmployeeGridCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                employee.phone.isEmpty ? employee.email : employee.phone,
+                employee.email,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
@@ -688,6 +669,19 @@ class _EmployeeGridCard extends StatelessWidget {
                   color: AppColors.textSecondary,
                 ),
               ),
+              if (employee.phone.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  employee.phone,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
               const Spacer(),
               SizedBox(
                 width: double.infinity,

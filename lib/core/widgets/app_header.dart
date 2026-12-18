@@ -1,14 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../providers/navigation_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../constants/app_colors.dart';
 import 'app_logo.dart';
 import 'notification_sheet.dart';
+import 'profile_image_picker.dart';
 import 'profile_sheet.dart';
 
-/// Clean mobile AppBar displaying only the Brand Logo, Notification circle, and Profile image.
+/// Clean mobile AppBar displaying Back navigation (for Drawer screens),
+/// Brand Logo, Notification button, and Profile avatar.
 class AppHeader extends StatelessWidget implements PreferredSizeWidget {
   const AppHeader({super.key});
 
@@ -19,18 +22,34 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final profile = context.watch<ProfileProvider>().profile;
     final unreadCount = context.watch<NotificationProvider>().unreadCount;
-    final hasAvatar =
-        profile.avatarUrl != null && profile.avatarUrl!.isNotEmpty;
+    final nav = context.watch<NavigationProvider>();
 
     return AppBar(
       automaticallyImplyLeading: false,
       backgroundColor: AppColors.background,
       elevation: 0,
       scrolledUnderElevation: 0,
-      titleSpacing: 16,
-      title: AppLogo(
-        logoText: profile.logoText,
-        logoAssetPath: profile.logoAssetPath,
+      titleSpacing: nav.isDrawerSection ? 8 : 16,
+      title: Row(
+        children: [
+          if (nav.isDrawerSection) ...[
+            IconButton(
+              tooltip: 'Back',
+              onPressed: nav.goBack,
+              icon: const Icon(
+                Icons.arrow_back_rounded,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 2),
+          ],
+          Flexible(
+            child: AppLogo(
+              logoText: profile.logoText,
+              logoAssetPath: profile.logoAssetPath,
+            ),
+          ),
+        ],
       ),
       actions: [
         Padding(
@@ -89,18 +108,10 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
                     ),
                   ],
                 ),
-                child: CircleAvatar(
+                child: ProfileAvatarView(
+                  bytes: profile.avatarBytes,
+                  imageUrl: profile.avatarUrl,
                   radius: 18,
-                  backgroundColor: AppColors.primarySoft,
-                  backgroundImage:
-                      hasAvatar ? NetworkImage(profile.avatarUrl!) : null,
-                  child: hasAvatar
-                      ? null
-                      : const Icon(
-                          Icons.person_rounded,
-                          size: 21,
-                          color: AppColors.accentNavy,
-                        ),
                 ),
               ),
             ),

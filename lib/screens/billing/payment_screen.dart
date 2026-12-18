@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_routes.dart';
+import '../../core/widgets/app_dot_loader.dart';
 import '../../providers/billing_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/profile_provider.dart';
@@ -246,14 +247,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
             ),
             child: billing.isProcessing
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
+                ? const AppDotLoader.button()
                 : Text(
                     'Pay ${plan.priceLabel(yearly: billing.isYearly)}',
                     style: const TextStyle(

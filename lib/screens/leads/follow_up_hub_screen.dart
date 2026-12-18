@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../models/followup_model.dart';
 import '../../providers/lead_provider.dart';
+import '../../providers/notification_provider.dart';
 import '../dashboard/widgets/date_range_bar.dart';
 
 /// Lead Follow-Up List screen featuring:
@@ -26,14 +27,20 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
   late final PageController _pageController;
   late final TextEditingController _companyCtrl;
   late int _activeTab;
+  bool _showFilters = false;
+  DateTimeRange? _draftDateRange;
+  DateTime? _draftSingleDate;
 
   @override
   void initState() {
     super.initState();
     _activeTab = widget.initialTabIndex.clamp(0, 1);
     _pageController = PageController(initialPage: _activeTab);
+    final provider = context.read<LeadProvider>();
+    _draftDateRange = provider.followUpDateRange;
+    _draftSingleDate = provider.followUpSingleDate;
     _companyCtrl = TextEditingController(
-      text: context.read<LeadProvider>().followUpCompanyQuery,
+      text: provider.followUpCompanyQuery,
     );
   }
 
@@ -65,20 +72,32 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
     }
   }
 
+  void _toggleFilters(LeadProvider provider) {
+    setState(() {
+      _showFilters = !_showFilters;
+      if (_showFilters) {
+        _draftDateRange = provider.followUpDateRange;
+        _draftSingleDate = provider.followUpSingleDate;
+        _companyCtrl.text = provider.followUpCompanyQuery;
+      }
+    });
+  }
+
   Future<void> _pickDateRange(LeadProvider provider) async {
     final now = DateTime.now();
     final picked = await showDateRangePicker(
       context: context,
       firstDate: DateTime(2020),
       lastDate: DateTime(2035),
-      initialDateRange: provider.followUpDateRange ??
+      initialDateRange: _draftDateRange ??
+          provider.followUpDateRange ??
           DateTimeRange(
             start: now.subtract(const Duration(days: 7)),
             end: now,
           ),
     );
-    if (picked != null) {
-      provider.setFollowUpDateRange(picked);
+    if (picked != null && mounted) {
+      setState(() => _draftDateRange = picked);
     }
   }
 
@@ -86,13 +105,31 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: provider.followUpSingleDate ?? now,
+      initialDate: _draftSingleDate ?? provider.followUpSingleDate ?? now,
       firstDate: DateTime(2020),
       lastDate: DateTime(2035),
     );
-    if (picked != null) {
-      provider.setFollowUpSingleDate(picked);
+    if (picked != null && mounted) {
+      setState(() => _draftSingleDate = picked);
     }
+  }
+
+  void _applyFilters(LeadProvider provider) {
+    provider.applyFollowUpFilters(
+      dateRange: _draftDateRange,
+      singleDate: _draftSingleDate,
+      companyQuery: _companyCtrl.text,
+    );
+    setState(() => _showFilters = false);
+  }
+
+  void _resetFilters(LeadProvider provider) {
+    setState(() {
+      _draftDateRange = null;
+      _draftSingleDate = null;
+      _companyCtrl.clear();
+    });
+    provider.resetFollowUpFilters();
   }
 
   void _handleDownload(LeadProvider provider) {
@@ -110,66 +147,58 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
     );
   }
 
+  Future<void> _sendSingleReminder(
+    LeadProvider provider,
+    FollowUpModel item, {
+    String? customMessage,
+  }) async {
+    final notificationProvider = context.read<NotificationProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await provider.sendFollowUpReminder(
+      item,
+      customMessage: customMessage,
+    );
+    if (!mounted || !ok) return;
+    await notificationProvider.loadNotifications();
+    if (!mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Reminder sent to ${item.employeeName} for ${item.companyName}',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendBulkTeamReminders(LeadProvider provider) async {
+    final notificationProvider = context.read<NotificationProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final recipients = provider.incompleteTeamFollowUps
+        .map((e) => e.employeeName)
+        .toSet()
+        .toList();
+    final sentCount = await provider.sendBulkTeamReminders();
+    if (!mounted || sentCount == 0) return;
+    await notificationProvider.loadNotifications();
+    if (!mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Sent $sentCount reminder${sentCount == 1 ? '' : 's'} to ${recipients.join(', ')}',
+        ),
+      ),
+    );
+  }
+
   void _showFollowUpDetails(FollowUpModel item) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: AppColors.surface,
-        surfaceTintColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 440,
-            maxHeight: MediaQuery.of(context).size.height * 0.8,
-          ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item.companyName.isNotEmpty
-                            ? item.companyName
-                            : item.leadName,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.of(dialogContext).pop(),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-                const Divider(),
-                const SizedBox(height: 6),
-                _DetailRow('Client Name', item.leadName),
-                _DetailRow('Company Name', item.companyName),
-                _DetailRow(
-                  'Next Follow-up',
-                  item.nextFollowUpAt != null
-                      ? DateRangeBar.formatShort(item.nextFollowUpAt!)
-                      : '—',
-                ),
-                _DetailRow('Followed By', item.employeeName),
-                _DetailRow('Client Email', item.clientEmail ?? '—'),
-                _DetailRow('Client Phone', item.clientPhone ?? '—'),
-                _DetailRow('Date', DateRangeBar.formatShort(item.scheduledAt)),
-                _DetailRow('Remarks', item.remarks ?? '—'),
-                _DetailRow('Enquiry', item.enquiry ?? '—'),
-                _DetailRow('Port', item.port ?? '—'),
-                _DetailRow('Credit Period', item.creditPeriod ?? '—'),
-              ],
-            ),
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => _FollowUpDetailsScreen(
+          initialItem: item,
+          onSendReminder: (currentItem, message) => _sendSingleReminder(
+            context.read<LeadProvider>(),
+            currentItem,
+            customMessage: message,
           ),
         ),
       ),
@@ -182,13 +211,18 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
     final myItems = provider.filteredMyFollowUps;
     final teamItems = provider.filteredTeamFollowUps;
 
-    final rangeText = provider.followUpDateRange != null
-        ? '${DateRangeBar.formatShort(provider.followUpDateRange!.start)} -> ${DateRangeBar.formatShort(provider.followUpDateRange!.end)}'
+    final rangeText = _draftDateRange != null
+        ? '${DateRangeBar.formatShort(_draftDateRange!.start)} -> ${DateRangeBar.formatShort(_draftDateRange!.end)}'
         : 'Start Date -> End Date';
 
-    final singleDateText = provider.followUpSingleDate != null
-        ? DateRangeBar.formatShort(provider.followUpSingleDate!)
+    final singleDateText = _draftSingleDate != null
+        ? DateRangeBar.formatShort(_draftSingleDate!)
         : 'Follow-up Date';
+
+    final hasDraftOrActiveFilters = _draftDateRange != null ||
+        _draftSingleDate != null ||
+        _companyCtrl.text.trim().isNotEmpty ||
+        provider.hasActiveFollowUpFilters;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -200,16 +234,19 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
             children: [
               Row(
                 children: [
-                  Expanded(
+                  const Expanded(
                     child: Text(
                       'Lead Follow-Up List',
-                      style: const TextStyle(
-                        fontSize: 21,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 20,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textPrimary,
                       ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     onPressed: () => _handleDownload(provider),
                     icon: const Icon(Icons.download_rounded, size: 17),
@@ -225,13 +262,64 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
                       foregroundColor: Colors.white,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+                        horizontal: 11,
                         vertical: 9,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Material(
+                        color: (_showFilters || provider.hasActiveFollowUpFilters)
+                            ? AppColors.primarySoft
+                            : AppColors.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: (_showFilters ||
+                                      provider.hasActiveFollowUpFilters)
+                                  ? AppColors.primary
+                                  : AppColors.border,
+                            ),
+                          ),
+                          child: IconButton(
+                            tooltip: 'Filter follow-ups',
+                            padding: EdgeInsets.zero,
+                            onPressed: () => _toggleFilters(provider),
+                            icon: Icon(
+                              Icons.calendar_month_rounded,
+                              size: 20,
+                              color: (_showFilters ||
+                                      provider.hasActiveFollowUpFilters)
+                                  ? AppColors.primary
+                                  : AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (provider.hasActiveFollowUpFilters)
+                        Positioned(
+                          right: -2,
+                          top: -2,
+                          child: Container(
+                            width: 9,
+                            height: 9,
+                            decoration: const BoxDecoration(
+                              color: AppColors.accentGreen,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -242,93 +330,132 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
                 teamCount: teamItems.length,
                 onChanged: _selectTab,
               ),
-              const SizedBox(height: 12),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _DateFilterButton(
-                      icon: Icons.date_range_rounded,
-                      label: rangeText,
-                      isActive: provider.followUpDateRange != null,
-                      onTap: () => _pickDateRange(provider),
-                    ),
-                    const SizedBox(width: 8),
-                    _DateFilterButton(
-                      icon: Icons.calendar_today_rounded,
-                      label: singleDateText,
-                      isActive: provider.followUpSingleDate != null,
-                      onTap: () => _pickSingleDate(provider),
-                    ),
-                  ],
+              if (_showFilters) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _DateFilterButton(
+                              icon: Icons.date_range_rounded,
+                              label: rangeText,
+                              isActive: _draftDateRange != null,
+                              onTap: () => _pickDateRange(provider),
+                            ),
+                            const SizedBox(width: 8),
+                            _DateFilterButton(
+                              icon: Icons.calendar_today_rounded,
+                              label: singleDateText,
+                              isActive: _draftSingleDate != null,
+                              onTap: () => _pickSingleDate(provider),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _companyCtrl,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          hintText: 'Company Name',
+                          hintStyle: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textMuted,
+                          ),
+                          prefixIcon: const Icon(
+                            Icons.business_outlined,
+                            size: 18,
+                            color: AppColors.textMuted,
+                          ),
+                          filled: true,
+                          fillColor: AppColors.background,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide:
+                                const BorderSide(color: AppColors.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide:
+                                const BorderSide(color: AppColors.border),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: hasDraftOrActiveFilters
+                                  ? () => _resetFilters(provider)
+                                  : null,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.textPrimary,
+                                backgroundColor: AppColors.surface,
+                                side: const BorderSide(color: AppColors.border),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: const Text(
+                                'Reset Filters',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: () => _applyFilters(provider),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.accentGreen,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: const Text(
+                                'Apply',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _companyCtrl,
-                      onChanged: provider.setFollowUpCompanyQuery,
-                      decoration: InputDecoration(
-                        hintText: 'Company Name',
-                        hintStyle: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textMuted,
-                        ),
-                        prefixIcon: const Icon(
-                          Icons.business_outlined,
-                          size: 18,
-                          color: AppColors.textMuted,
-                        ),
-                        filled: true,
-                        fillColor: AppColors.surface,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: provider.hasActiveFollowUpFilters
-                        ? () {
-                            _companyCtrl.clear();
-                            provider.resetFollowUpFilters();
-                          }
-                        : null,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.textPrimary,
-                      backgroundColor: AppColors.surface,
-                      side: const BorderSide(color: AppColors.border),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 11,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text(
-                      'Reset Filters',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              ],
             ],
           ),
         ),
@@ -341,11 +468,17 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
             children: [
               _FollowUpListView(
                 items: myItems,
+                isTeamTab: false,
                 onRefresh: provider.loadLeadsData,
                 onTapItem: _showFollowUpDetails,
               ),
               _FollowUpListView(
                 items: teamItems,
+                isTeamTab: true,
+                incompleteCount: provider.incompleteTeamFollowUps.length,
+                isSaving: provider.isSaving,
+                onSendBulkReminders: () => _sendBulkTeamReminders(provider),
+                onSendReminder: (item) => _sendSingleReminder(provider, item),
                 onRefresh: provider.loadLeadsData,
                 onTapItem: _showFollowUpDetails,
               ),
@@ -538,13 +671,23 @@ class _SwitchTabLabel extends StatelessWidget {
 class _FollowUpListView extends StatelessWidget {
   const _FollowUpListView({
     required this.items,
+    required this.isTeamTab,
     required this.onRefresh,
     required this.onTapItem,
+    this.incompleteCount = 0,
+    this.isSaving = false,
+    this.onSendBulkReminders,
+    this.onSendReminder,
   });
 
   final List<FollowUpModel> items;
+  final bool isTeamTab;
+  final int incompleteCount;
+  final bool isSaving;
   final Future<void> Function() onRefresh;
   final ValueChanged<FollowUpModel> onTapItem;
+  final VoidCallback? onSendBulkReminders;
+  final ValueChanged<FollowUpModel>? onSendReminder;
 
   @override
   Widget build(BuildContext context) {
@@ -585,17 +728,82 @@ class _FollowUpListView extends StatelessWidget {
     return RefreshIndicator(
       color: AppColors.accentGreen,
       onRefresh: onRefresh,
-      child: ListView.separated(
+      child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, index) {
-          final item = items[index];
-          return _FollowUpItemCard(
-            item: item,
-            onTap: () => onTapItem(item),
-          );
-        },
+        children: [
+          if (isTeamTab && incompleteCount > 0 && onSendBulkReminders != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.warningBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.warningText.withValues(alpha: 0.3),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.notifications_active_outlined,
+                    size: 16,
+                    color: AppColors.warningText,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '$incompleteCount incomplete team follow-up${incompleteCount == 1 ? '' : 's'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    onPressed: isSaving ? null : onSendBulkReminders,
+                    icon: const Icon(Icons.send_rounded, size: 13),
+                    label: const Text(
+                      'Remind All',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.warningText,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          for (var i = 0; i < items.length; i++) ...[
+            _FollowUpItemCard(
+              key: ValueKey('followup_card_${items[i].id}'),
+              item: items[i],
+              showReminderAction: isTeamTab && !items[i].isCompleted,
+              onTap: () => onTapItem(items[i]),
+              onSendReminder: onSendReminder == null
+                  ? null
+                  : () => onSendReminder!(items[i]),
+            ),
+            if (i < items.length - 1) const SizedBox(height: 10),
+          ],
+        ],
       ),
     );
   }
@@ -603,22 +811,35 @@ class _FollowUpListView extends StatelessWidget {
 
 class _FollowUpItemCard extends StatelessWidget {
   const _FollowUpItemCard({
+    super.key,
     required this.item,
     required this.onTap,
+    this.showReminderAction = false,
+    this.onSendReminder,
   });
 
   final FollowUpModel item;
   final VoidCallback onTap;
+  final bool showReminderAction;
+  final VoidCallback? onSendReminder;
 
   @override
   Widget build(BuildContext context) {
     final (badgeBg, badgeText) = _statusColors(item.status);
+    final overdue = item.isOverdue;
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: overdue
+            ? AppColors.danger.withValues(alpha: 0.04)
+            : AppColors.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(
+          color: overdue
+              ? AppColors.danger.withValues(alpha: 0.5)
+              : AppColors.border,
+          width: overdue ? 1.4 : 1,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.03),
@@ -633,11 +854,20 @@ class _FollowUpItemCard extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (overdue)
+                    Container(width: 5, color: AppColors.danger),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                 Row(
                   children: [
                     Expanded(
@@ -670,6 +900,38 @@ class _FollowUpItemCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
+                    if (overdue) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.danger.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 12,
+                              color: AppColors.danger,
+                            ),
+                            SizedBox(width: 3),
+                            Text(
+                              'Overdue',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.danger,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                    ],
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 9,
@@ -740,18 +1002,94 @@ class _FollowUpItemCard extends StatelessWidget {
                     ),
                     if (item.nextFollowUpAt != null)
                       Text(
-                        'Next Follow-up: ${DateRangeBar.formatShort(item.nextFollowUpAt!)}',
-                        style: const TextStyle(
+                        overdue
+                            ? 'Overdue • ${DateRangeBar.formatShort(item.nextFollowUpAt!)}'
+                            : 'Next Follow-up: ${DateRangeBar.formatShort(item.nextFollowUpAt!)}',
+                        style: TextStyle(
                           fontSize: 11.5,
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w600,
+                          color: overdue ? AppColors.danger : AppColors.primary,
+                          fontWeight:
+                              overdue ? FontWeight.w700 : FontWeight.w600,
                         ),
                       ),
                   ],
                 ),
+                if (showReminderAction && onSendReminder != null) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (item.reminderSentAt != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.infoBg,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              'Reminder sent (${item.reminderCount})',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.infoText,
+                              ),
+                            ),
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        OutlinedButton.icon(
+                          onPressed: onSendReminder,
+                          icon: const Icon(
+                            Icons.notifications_active_outlined,
+                            size: 15,
+                          ),
+                          label: Text(
+                            item.reminderSentAt != null
+                                ? 'Resend Reminder'
+                                : 'Send Reminder',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.warningText,
+                            backgroundColor: AppColors.warningBg,
+                            side: BorderSide(
+                              color:
+                                  AppColors.warningText.withValues(alpha: 0.4),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
+        ),
+      ],
+    ),
+  ),
+),
         ),
       ),
     );
@@ -790,6 +1128,282 @@ class _MetaPill extends StatelessWidget {
           color: AppColors.primary,
         ),
       ),
+    );
+  }
+}
+
+class _FollowUpDetailsScreen extends StatefulWidget {
+  const _FollowUpDetailsScreen({
+    required this.initialItem,
+    required this.onSendReminder,
+  });
+
+  final FollowUpModel initialItem;
+  final Future<void> Function(FollowUpModel item, String? message) onSendReminder;
+
+  @override
+  State<_FollowUpDetailsScreen> createState() => _FollowUpDetailsScreenState();
+}
+
+class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
+  late final TextEditingController _noteCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<LeadProvider>(
+      builder: (context, provider, _) {
+        final item = provider.followUps.firstWhere(
+          (f) => f.id == widget.initialItem.id,
+          orElse: () => widget.initialItem,
+        );
+        final overdue = item.isOverdue;
+
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            backgroundColor: AppColors.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            leading: IconButton(
+              tooltip: 'Back',
+              onPressed: () {
+                FocusScope.of(context).unfocus();
+                Navigator.of(context).pop();
+              },
+              icon: const Icon(
+                Icons.arrow_back_rounded,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            title: const Text(
+              'Follow-up Details',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+          body: SafeArea(
+            top: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: overdue
+                          ? AppColors.danger.withValues(alpha: 0.45)
+                          : AppColors.border,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.companyName.isNotEmpty
+                            ? item.companyName
+                            : item.leadName,
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (overdue)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.danger.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: const Text(
+                                'Overdue',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.danger,
+                                ),
+                              ),
+                            ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.infoBg,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              item.status,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.infoText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    children: [
+                      _DetailRow('Client Name', item.leadName),
+                      _DetailRow('Company Name', item.companyName),
+                      _DetailRow('Status', item.status),
+                      _DetailRow(
+                        'Next Follow-up',
+                        item.nextFollowUpAt != null
+                            ? DateRangeBar.formatShort(item.nextFollowUpAt!)
+                            : '—',
+                      ),
+                      _DetailRow('Followed By', item.employeeName),
+                      _DetailRow('Client Email', item.clientEmail ?? '—'),
+                      _DetailRow('Client Phone', item.clientPhone ?? '—'),
+                      _DetailRow(
+                        'Date',
+                        DateRangeBar.formatShort(item.scheduledAt),
+                      ),
+                      _DetailRow('Remarks', item.remarks ?? '—'),
+                      _DetailRow('Enquiry', item.enquiry ?? '—'),
+                      _DetailRow('Port', item.port ?? '—'),
+                      _DetailRow('Credit Period', item.creditPeriod ?? '—'),
+                      if (item.reminderSentAt != null)
+                        _DetailRow(
+                          'Reminder Sent',
+                          '${item.reminderCount}x (${DateRangeBar.formatShort(item.reminderSentAt!)})',
+                        ),
+                    ],
+                  ),
+                ),
+                if (!item.isMine && !item.isCompleted) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Send Reminder to ${item.employeeName}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _noteCtrl,
+                          decoration: InputDecoration(
+                            hintText:
+                                'Reminder message for ${item.employeeName} (optional)',
+                            hintStyle: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textMuted,
+                            ),
+                            filled: true,
+                            fillColor: AppColors.background,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide:
+                                  const BorderSide(color: AppColors.border),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide:
+                                  const BorderSide(color: AppColors.border),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: provider.isSaving
+                                ? null
+                                : () async {
+                                    final msg = _noteCtrl.text;
+                                    FocusScope.of(context).unfocus();
+                                    await widget.onSendReminder(item, msg);
+                                    if (mounted) {
+                                      _noteCtrl.clear();
+                                    }
+                                  },
+                            icon: const Icon(
+                              Icons.notifications_active_outlined,
+                              size: 17,
+                            ),
+                            label: Text(
+                              'Send Reminder to ${item.employeeName}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.warningText,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

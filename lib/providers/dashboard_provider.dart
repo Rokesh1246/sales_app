@@ -127,4 +127,14 @@ class DashboardProvider extends ChangeNotifier {
   int followUpCountFor(DateTime date) {
     return _summary.followUpCountsByDate[_normalize(date)] ?? 0;
   }
+
+  /// Returns all leads whose [nextFollowUpAt] is scheduled on [date].
+  List<LeadModel> leadsScheduledOn(DateTime date) {
+    final target = _normalize(date);
+    return _allLeads.where((lead) {
+      final dt = lead.nextFollowUpAt;
+      if (dt == null) return false;
+      return _normalize(dt) == target;
+    }).toList();
+  }
 }

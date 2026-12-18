@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/employee_model.dart';
 import '../constants/app_colors.dart';
+import 'profile_image_picker.dart';
 
-/// Displays an employee's circular profile image (or initials avatar fallback)
+/// Displays an employee's circular profile image (uploaded bytes, URL, or initials fallback)
 /// with an Active/Inactive status indicator dot.
 class EmployeeAvatar extends StatelessWidget {
   const EmployeeAvatar({
@@ -19,41 +20,17 @@ class EmployeeAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasImage =
-        employee.avatarUrl != null && employee.avatarUrl!.trim().isNotEmpty;
-    final diameter = radius * 2;
-
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Container(
-          width: diameter,
-          height: diameter,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: AppColors.primarySoft,
-            border: Border.all(
-              color: employee.isActive
-                  ? AppColors.accentGreen.withValues(alpha: 0.45)
-                  : AppColors.border,
-              width: 1.5,
-            ),
-          ),
-          child: ClipOval(
-            child: hasImage
-                ? Image.network(
-                    employee.avatarUrl!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => _InitialsAvatar(
-                      initials: employee.initials,
-                      radius: radius,
-                    ),
-                  )
-                : _InitialsAvatar(
-                    initials: employee.initials,
-                    radius: radius,
-                  ),
-          ),
+        ProfileAvatarView(
+          bytes: employee.avatarBytes,
+          imageUrl: employee.avatarUrl,
+          initials: employee.initials,
+          radius: radius,
+          borderColor: employee.isActive
+              ? AppColors.accentGreen.withValues(alpha: 0.45)
+              : AppColors.border,
         ),
         if (showStatusDot)
           Positioned(
@@ -72,35 +49,6 @@ class EmployeeAvatar extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _InitialsAvatar extends StatelessWidget {
-  const _InitialsAvatar({required this.initials, required this.radius});
-
-  final String initials;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primarySoft, Color(0xFFDCEAFE)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        initials,
-        style: TextStyle(
-          fontSize: radius * 0.72,
-          fontWeight: FontWeight.w800,
-          color: AppColors.primary,
-        ),
-      ),
     );
   }
 }

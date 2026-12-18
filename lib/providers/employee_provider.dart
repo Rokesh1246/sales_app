@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../models/employee_model.dart';
+import '../models/user_mapping_model.dart';
 import '../services/sales_repository.dart';
 
 /// Manages Employee directory CRUD, search, multi-select delete, and pagination.
@@ -15,6 +17,7 @@ class EmployeeProvider extends ChangeNotifier {
   static const int pageSize = 10;
 
   List<EmployeeModel> _employees = const [];
+  List<UserMappingModel> _mappings = const [];
   final Set<String> _selectedIds = <String>{};
   String _searchQuery = '';
   int _currentPage = 1;
@@ -24,6 +27,38 @@ class EmployeeProvider extends ChangeNotifier {
   String? _errorMessage;
 
   List<EmployeeModel> get employees => List.unmodifiable(_employees);
+  List<UserMappingModel> get mappings => List.unmodifiable(_mappings);
+  List<String> get branches {
+    final set = <String>{'Branch 1', 'Branch 2'};
+    for (final emp in _employees) {
+      if (emp.branch.trim().isNotEmpty) {
+        set.add(emp.branch.trim());
+      }
+    }
+    return set.toList()..sort();
+  }
+
+  EmployeeModel? findEmployeeById(String id) {
+    for (final emp in _employees) {
+      if (emp.id == id) return emp;
+    }
+    return null;
+  }
+
+  /// Names of other parent users this [userId] is already assigned under.
+  List<String> parentNamesForUser(String userId, {String? excludeParentId}) {
+    final parents = <String>[];
+    for (final m in _mappings) {
+      if (m.parentUserId == excludeParentId) continue;
+      if (m.mappedUserIds.contains(userId)) {
+        final parent = findEmployeeById(m.parentUserId);
+        if (parent != null) {
+          parents.add(parent.fullName);
+        }
+      }
+    }
+    return parents;
+  }
   Set<String> get selectedIds => Set.unmodifiable(_selectedIds);
   String get searchQuery => _searchQuery;
   int get currentPage => _currentPage;
@@ -34,6 +69,13 @@ class EmployeeProvider extends ChangeNotifier {
 
   int get activeCount => _employees.where((e) => e.isActive).length;
   bool get hasSelection => _selectedIds.isNotEmpty;
+
+  /// Active team members excluding [employeeId] eligible to receive shared tasks.
+  List<EmployeeModel> activeEmployeesExcluding(String employeeId) {
+    return _employees
+        .where((e) => e.isActive && e.id != employeeId)
+        .toList();
+  }
 
   List<EmployeeModel> get filteredEmployees {
     final query = _searchQuery.trim().toLowerCase();
@@ -73,7 +115,12 @@ class EmployeeProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
     try {
-      _employees = await _repository.fetchEmployees();
+      final results = await Future.wait([
+        _repository.fetchEmployees(),
+        _repository.fetchUserMappings(),
+      ]);
+      _employees = results[0] as List<EmployeeModel>;
+      _mappings = results[1] as List<UserMappingModel>;
       _selectedIds.removeWhere(
         (id) => !_employees.any((emp) => emp.id == id),
       );
@@ -133,7 +180,11 @@ class EmployeeProvider extends ChangeNotifier {
     required String email,
     required String phone,
     required bool isActive,
+    String role = 'Sales Executive',
+    String? department,
+    String? address,
     String? avatarUrl,
+    Uint8List? avatarBytes,
   }) async {
     _isSaving = true;
     _errorMessage = null;
@@ -145,7 +196,11 @@ class EmployeeProvider extends ChangeNotifier {
         email: email,
         phone: phone,
         isActive: isActive,
+        role: role,
+        department: department,
+        address: address,
         avatarUrl: avatarUrl,
+        avatarBytes: avatarBytes,
       );
       _employees = await _repository.fetchEmployees();
       _currentPage = 1;
@@ -170,6 +225,30 @@ class EmployeeProvider extends ChangeNotifier {
     } catch (e) {
       _errorMessage = e.toString();
       return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> setEmployeeActive(EmployeeModel employee, bool isActive) async {
+    return updateEmployee(employee.copyWith(isActive: isActive));
+  }
+
+  Future<({int leadsUpdated, int followUpsUpdated})> reassignEmployeeTasks({
+    required String fromEmployeeName,
+    required String toEmployeeName,
+    bool toIsCurrentUser = false,
+  }) async {
+    _isSaving = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      return await _repository.reassignEmployeeTasks(
+        fromEmployeeName: fromEmployeeName,
+        toEmployeeName: toEmployeeName,
+        toIsCurrentUser: toIsCurrentUser,
+      );
     } finally {
       _isSaving = false;
       notifyListeners();
@@ -206,6 +285,48 @@ class EmployeeProvider extends ChangeNotifier {
       _selectedIds.remove(id);
       _employees = await _repository.fetchEmployees();
       _clampPage();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> saveUserMapping({
+    required String parentUserId,
+    required List<String> mappedUserIds,
+    String? branch,
+  }) async {
+    _isSaving = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await _repository.saveUserMapping(
+        parentUserId: parentUserId,
+        mappedUserIds: mappedUserIds,
+        branch: branch,
+      );
+      _mappings = await _repository.fetchUserMappings();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> deleteUserMapping(String id) async {
+    _isSaving = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await _repository.deleteUserMapping(id);
+      _mappings = await _repository.fetchUserMappings();
       return true;
     } catch (e) {
       _errorMessage = e.toString();

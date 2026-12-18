@@ -2,7 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../models/followup_model.dart';
+import '../../../models/lead_model.dart';
 import '../../../providers/dashboard_provider.dart';
+import '../../../providers/lead_provider.dart';
+import 'date_range_bar.dart';
 
 /// User-friendly monthly calendar card for Lead Follow-Ups.
 class FollowUpCalendarCard extends StatelessWidget {
@@ -36,6 +40,7 @@ class FollowUpCalendarCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<DashboardProvider>();
+    final leadProvider = context.watch<LeadProvider>();
     final focused = provider.focusedMonth;
     final today = provider.today;
     final selected = provider.selectedDate;
@@ -180,52 +185,102 @@ class FollowUpCalendarCard extends StatelessWidget {
                   child: Row(
                     children: [
                       for (int col = 0; col < 7; col++)
-                        _CalendarDayCell(
-                          date: cells[row * 7 + col],
-                          isCurrentMonth:
-                              cells[row * 7 + col].month == focused.month &&
-                                  cells[row * 7 + col].year == focused.year,
-                          isToday: _isSameDay(cells[row * 7 + col], today),
-                          isSelected:
-                              _isSameDay(cells[row * 7 + col], selected),
-                          followUpCount: provider.followUpCountFor(
-                            cells[row * 7 + col],
-                          ),
-                          onTap: () =>
-                              provider.selectDate(cells[row * 7 + col]),
+                        Builder(
+                          builder: (context) {
+                            final cellDate = cells[row * 7 + col];
+                            final cellLeads =
+                                provider.leadsScheduledOn(cellDate);
+                            final hasOverdueOnDay = cellLeads.any((lead) {
+                              final s = lead.status.trim().toLowerCase();
+                              if (s == 'won' ||
+                                  s == 'lost' ||
+                                  s == 'completed') {
+                                return false;
+                              }
+                              return cellDate.isBefore(today);
+                            });
+                            return _CalendarDayCell(
+                              date: cellDate,
+                              isCurrentMonth:
+                                  cellDate.month == focused.month &&
+                                      cellDate.year == focused.year,
+                              isToday: _isSameDay(cellDate, today),
+                              isSelected: _isSameDay(cellDate, selected),
+                              followUpCount:
+                                  provider.followUpCountFor(cellDate),
+                              hasOverdue: hasOverdueOnDay,
+                              onTap: () => provider.selectDate(cellDate),
+                              onLongPress: () {
+                                provider.selectDate(cellDate);
+                                _DayTasksDialog.show(
+                                  context,
+                                  date: cellDate,
+                                  leads: cellLeads,
+                                  followUps: leadProvider.followUps,
+                                );
+                              },
+                            );
+                          },
                         ),
                     ],
                   ),
                 ),
               const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => _DayTasksDialog.show(
+                  context,
+                  date: selected,
+                  leads: provider.leadsScheduledOn(selected),
+                  followUps: leadProvider.followUps,
                 ),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.event_note_rounded,
-                      size: 16,
-                      color: AppColors.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${_monthNames[selected.month - 1]} ${selected.day}, ${selected.year} • $selectedCount follow-up${selectedCount == 1 ? '' : 's'} scheduled',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.event_note_rounded,
+                        size: 16,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${_monthNames[selected.month - 1]} ${selected.day}, ${selected.year} • $selectedCount follow-up${selectedCount == 1 ? '' : 's'} scheduled',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            const Text(
+                              'Long press any dotted date to view tasks & pending items',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ],
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: AppColors.textMuted,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -289,7 +344,9 @@ class _CalendarDayCell extends StatelessWidget {
     required this.isToday,
     required this.isSelected,
     required this.followUpCount,
+    required this.hasOverdue,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final DateTime date;
@@ -297,7 +354,9 @@ class _CalendarDayCell extends StatelessWidget {
   final bool isToday;
   final bool isSelected;
   final int followUpCount;
+  final bool hasOverdue;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -320,6 +379,7 @@ class _CalendarDayCell extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Container(
           height: 38,
           margin: const EdgeInsets.symmetric(horizontal: 2),
@@ -351,7 +411,9 @@ class _CalendarDayCell extends StatelessWidget {
                     width: 5,
                     height: 5,
                     decoration: BoxDecoration(
-                      color: isSelected ? Colors.white : AppColors.primary,
+                      color: isSelected
+                          ? Colors.white
+                          : (hasOverdue ? AppColors.danger : AppColors.primary),
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -362,4 +424,275 @@ class _CalendarDayCell extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DayTasksDialog extends StatelessWidget {
+  const _DayTasksDialog({
+    required this.date,
+    required this.leads,
+    required this.followUps,
+  });
+
+  final DateTime date;
+  final List<LeadModel> leads;
+  final List<FollowUpModel> followUps;
+
+  static Future<void> show(
+    BuildContext context, {
+    required DateTime date,
+    required List<LeadModel> leads,
+    required List<FollowUpModel> followUps,
+  }) {
+    final matchingFollowUps = followUps.where((f) {
+      final target = f.nextFollowUpAt ?? f.scheduledAt;
+      return target.year == date.year &&
+          target.month == date.month &&
+          target.day == date.day;
+    }).toList();
+
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _DayTasksDialog(
+        date: date,
+        leads: leads,
+        followUps: matchingFollowUps,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final isPastDate = DateTime(date.year, date.month, date.day).isBefore(
+      todayStart,
+    );
+
+    final tasks = <_CalendarTaskItem>[];
+    final seenLeadIds = <String>{};
+
+    for (final fu in followUps) {
+      seenLeadIds.add(fu.leadId);
+      final overdue = !fu.isCompleted && isPastDate;
+      tasks.add(
+        _CalendarTaskItem(
+          title: fu.companyName.isNotEmpty ? fu.companyName : fu.leadName,
+          subtitle: '${fu.leadName} • Followed By ${fu.employeeName}',
+          notes: fu.remarks,
+          status: fu.isCompleted ? 'Completed' : fu.status,
+          isCompleted: fu.isCompleted,
+          isOverdue: overdue,
+        ),
+      );
+    }
+
+    for (final lead in leads) {
+      if (seenLeadIds.contains(lead.id)) continue;
+      final s = lead.status.trim().toLowerCase();
+      final completed = s == 'won' || s == 'lost' || s == 'completed';
+      final overdue = !completed && isPastDate;
+      tasks.add(
+        _CalendarTaskItem(
+          title: (lead.companyName != null && lead.companyName!.isNotEmpty)
+              ? lead.companyName!
+              : lead.name,
+          subtitle: '${lead.name} • ${lead.assignedTo ?? 'Unassigned'}',
+          notes: lead.followUpNotes ?? lead.notes,
+          status: lead.status,
+          isCompleted: completed,
+          isOverdue: overdue,
+        ),
+      );
+    }
+
+    final pendingCount = tasks.where((t) => !t.isCompleted).length;
+
+    return Dialog(
+      backgroundColor: AppColors.surface,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 440,
+          maxHeight: MediaQuery.of(context).size.height * 0.78,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Tasks on ${DateRangeBar.formatShort(date)}',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '$pendingCount Pending • ${tasks.length} Total',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Divider(),
+              if (tasks.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 32),
+                  child: Center(
+                    child: Text(
+                      'No tasks or pending follow-ups for this date.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.only(top: 6),
+                    itemCount: tasks.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final t = tasks[index];
+                      final badgeBg = t.isOverdue
+                          ? AppColors.danger.withValues(alpha: 0.14)
+                          : (t.isCompleted
+                              ? AppColors.successBg
+                              : AppColors.warningBg);
+                      final badgeFg = t.isOverdue
+                          ? AppColors.danger
+                          : (t.isCompleted
+                              ? AppColors.successText
+                              : AppColors.warningText);
+                      final badgeLabel = t.isOverdue
+                          ? 'Overdue'
+                          : (t.isCompleted ? 'Completed' : 'Pending (${t.status})');
+
+                      return Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: t.isOverdue
+                              ? AppColors.danger.withValues(alpha: 0.04)
+                              : AppColors.background,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: t.isOverdue
+                                ? AppColors.danger.withValues(alpha: 0.4)
+                                : AppColors.border,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    t.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: badgeBg,
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    badgeLabel,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: badgeFg,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              t.subtitle,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            if (t.notes != null && t.notes!.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                t.notes!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CalendarTaskItem {
+  const _CalendarTaskItem({
+    required this.title,
+    required this.subtitle,
+    required this.status,
+    required this.isCompleted,
+    required this.isOverdue,
+    this.notes,
+  });
+
+  final String title;
+  final String subtitle;
+  final String? notes;
+  final String status;
+  final bool isCompleted;
+  final bool isOverdue;
 }

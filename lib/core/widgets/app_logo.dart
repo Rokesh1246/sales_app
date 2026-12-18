@@ -1,31 +1,37 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
 
-/// Displays the brand logo in the mobile header and navigation drawer.
+/// Displays the SalesPro brand logo in the header, drawer, and login screen.
 class AppLogo extends StatelessWidget {
   const AppLogo({
     super.key,
-    required this.logoText,
+    this.logoText = 'SalesPro',
     this.logoAssetPath,
     this.tagline = 'CONNECT  |  TRACK  |  GROW',
-    this.fontSize = 18,
+    this.fontSize = 19,
+    this.showTagline = false,
   });
 
   final String logoText;
   final String? logoAssetPath;
   final String tagline;
   final double fontSize;
+  final bool showTagline;
 
   @override
   Widget build(BuildContext context) {
     if (logoAssetPath != null && logoAssetPath!.isNotEmpty) {
       return Image.asset(
         logoAssetPath!,
-        height: fontSize + 14,
+        height: fontSize + 18,
         fit: BoxFit.contain,
       );
     }
+
+    final isSalesPro =
+        logoText.trim().isEmpty || logoText.trim().toLowerCase() == 'salespro';
 
     return FittedBox(
       fit: BoxFit.scaleDown,
@@ -33,61 +39,66 @@ class AppLogo extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppColors.accentNavy, AppColors.accentGreen],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(
-              Icons.trending_up_rounded,
-              size: 20,
-              color: Colors.white,
-            ),
+          SvgPicture.asset(
+            'assets/icons/salespro_mark.svg',
+            width: fontSize + 14,
+            height: fontSize + 14,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text.rich(
-                TextSpan(
+              if (isSalesPro)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    TextSpan(
-                      text: '$logoText ',
+                    Text(
+                      'Sales',
                       style: TextStyle(
                         fontSize: fontSize,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
-                        color: AppColors.accentNavy,
+                        letterSpacing: -0.2,
+                        color: AppColors.navyBlue,
                       ),
                     ),
-                    TextSpan(
-                      text: 'SALES',
-                      style: TextStyle(
-                        fontSize: fontSize,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
-                        color: AppColors.accentGreen,
+                    ShaderMask(
+                      blendMode: BlendMode.srcIn,
+                      shaderCallback: (bounds) =>
+                          AppColors.proGradient.createShader(
+                        Rect.fromLTWH(0, 0, bounds.width, bounds.height),
+                      ),
+                      child: Text(
+                        'Pro',
+                        style: TextStyle(
+                          fontSize: fontSize,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.2,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ],
+                )
+              else
+                Text(
+                  logoText,
+                  style: TextStyle(
+                    fontSize: fontSize,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navyBlue,
+                  ),
                 ),
-              ),
-              Text(
-                tagline,
-                style: const TextStyle(
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.8,
-                  color: AppColors.textSecondary,
+              if (showTagline)
+                Text(
+                  tagline,
+                  style: const TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.8,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
-              ),
             ],
           ),
         ],

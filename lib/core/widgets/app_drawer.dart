@@ -1,3 +1,4 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +7,7 @@ import '../../providers/profile_provider.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_routes.dart';
 import 'app_logo.dart';
+import 'app_svg_icon.dart';
 
 /// Mobile navigation drawer mirroring the SAAS sidebar sections and active pill styling.
 class AppDrawer extends StatelessWidget {
@@ -51,62 +53,33 @@ class AppDrawer extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 children: [
-                  const _SectionHeader(label: 'Navigation'),
+                  const _SectionHeader(label: 'More Modules'),
                   _DrawerItem(
-                    icon: Icons.speed_outlined,
-                    label: AppSection.dashboard.title,
-                    isSelected: nav.currentSection == AppSection.dashboard,
-                    onTap: () => _navigate(context, AppSection.dashboard),
-                  ),
-                  const SizedBox(height: 12),
-                  const _SectionHeader(label: 'Employee Management'),
-                  if (profile.canManageEmployees)
-                    _DrawerItem(
-                      icon: Icons.person_outline_rounded,
-                      label: AppSection.employee.title,
-                      isSelected: nav.currentSection == AppSection.employee,
-                      onTap: () => _navigate(context, AppSection.employee),
-                    ),
-                  _DrawerItem(
-                    icon: Icons.edit_note_rounded,
+                    svgAsset: 'assets/icons/mapping.svg',
                     label: AppSection.mapping.title,
                     isSelected: nav.currentSection == AppSection.mapping,
                     onTap: () => _navigate(context, AppSection.mapping),
                   ),
                   _DrawerItem(
-                    icon: Icons.list_alt_rounded,
+                    svgAsset: 'assets/icons/plan.svg',
                     label: AppSection.myPlan.title,
                     isSelected: nav.currentSection == AppSection.myPlan,
                     onTap: () => _navigate(context, AppSection.myPlan),
                   ),
                   _DrawerItem(
-                    icon: Icons.drive_file_rename_outline_rounded,
-                    label: AppSection.leads.title,
-                    isSelected: nav.currentSection == AppSection.leads,
-                    onTap: () => _navigate(context, AppSection.leads),
-                  ),
-                  _DrawerItem(
-                    icon: Icons.history_rounded,
-                    label: AppSection.myFollowupHistory.title,
-                    isSelected:
-                        nav.currentSection == AppSection.myFollowupHistory,
-                    onTap: () =>
-                        _navigate(context, AppSection.myFollowupHistory),
-                  ),
-                  _DrawerItem(
-                    icon: Icons.help_outline_rounded,
+                    svgAsset: 'assets/icons/team_followup.svg',
                     label: AppSection.myTeamFollowup.title,
                     isSelected: nav.currentSection == AppSection.myTeamFollowup,
                     onTap: () => _navigate(context, AppSection.myTeamFollowup),
                   ),
                   _DrawerItem(
-                    icon: Icons.credit_card_outlined,
+                    svgAsset: 'assets/icons/payment.svg',
                     label: AppSection.payment.title,
                     isSelected: nav.currentSection == AppSection.payment,
                     onTap: () => _navigate(context, AppSection.payment),
                   ),
                   _DrawerItem(
-                    icon: Icons.settings_outlined,
+                    svgAsset: 'assets/icons/settings.svg',
                     label: AppSection.leadSettings.title,
                     isSelected: nav.currentSection == AppSection.leadSettings,
                     trailing: Icon(
@@ -125,6 +98,11 @@ class AppDrawer extends StatelessWidget {
                       padding: const EdgeInsets.only(left: 34, right: 12),
                       child: Column(
                         children: [
+                          _SubDrawerItem(
+                            label: 'Form fields',
+                            onTap: () =>
+                                _navigate(context, AppSection.leadSettings),
+                          ),
                           _SubDrawerItem(
                             label: 'Lead Statuses',
                             onTap: () =>
@@ -149,28 +127,50 @@ class AppDrawer extends StatelessWidget {
             const Divider(),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: Text.rich(
-                  TextSpan(
-                    text: '© All rights reserved ',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.textMuted,
-                    ),
-                    children: [
-                      TextSpan(
-                        text: profile.logoText,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.primaryBright,
-                        ),
-                      ),
-                    ],
+              child: Row(
+                children: [
+                  SvgPicture.asset(
+                    'assets/icons/salespro_mark.svg',
+                    width: 18,
+                    height: 18,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                  const SizedBox(width: 6),
+                  const Expanded(
+                    child: Text(
+                      '© All rights reserved',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Text(
+                    'Sales',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.navyBlue,
+                    ),
+                  ),
+                  ShaderMask(
+                    blendMode: BlendMode.srcIn,
+                    shaderCallback: (bounds) =>
+                        AppColors.proGradient.createShader(
+                      Rect.fromLTWH(0, 0, bounds.width, bounds.height),
+                    ),
+                    child: const Text(
+                      'Pro',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -208,14 +208,14 @@ class _SectionHeader extends StatelessWidget {
 
 class _DrawerItem extends StatelessWidget {
   const _DrawerItem({
-    required this.icon,
+    required this.svgAsset,
     required this.label,
     required this.isSelected,
     required this.onTap,
     this.trailing,
   });
 
-  final IconData icon;
+  final String svgAsset;
   final String label;
   final bool isSelected;
   final VoidCallback onTap;
@@ -235,8 +235,8 @@ class _DrawerItem extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             child: Row(
               children: [
-                Icon(
-                  icon,
+                AppSvgIcon(
+                  svgAsset,
                   size: 20,
                   color: isSelected
                       ? AppColors.primary
@@ -290,11 +290,15 @@ class _SubDrawerItem extends StatelessWidget {
               color: AppColors.textMuted,
             ),
             const SizedBox(width: 10),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppColors.textSecondary,
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textSecondary,
+                ),
               ),
             ),
           ],

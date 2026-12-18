@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_routes.dart';
+import '../../../core/widgets/app_dot_loader.dart';
 import '../../../providers/dashboard_provider.dart';
 import '../../../providers/navigation_provider.dart';
 import '../../../providers/profile_provider.dart';
@@ -29,44 +30,40 @@ class DashboardScreen extends StatelessWidget {
       color: AppColors.accentGreen,
       onRefresh: dashboard.loadDashboard,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
           const DateRangeBar(),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
           Row(
             children: [
               Container(
-                width: 4,
-                height: 18,
+                width: 3.5,
+                height: 15,
                 decoration: BoxDecoration(
                   color: AppColors.accentGreen,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 7),
               const Expanded(
                 child: Text(
                   'Dashboard Overview',
                   style: TextStyle(
-                    fontSize: 17,
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: AppColors.textPrimary,
                   ),
                 ),
               ),
               if (dashboard.isLoading)
-                const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+                const AppDotLoader(dotSize: 5, spacing: 3),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           LayoutBuilder(
             builder: (context, constraints) {
               final crossAxisCount = constraints.maxWidth >= 600 ? 4 : 2;
-              const spacing = 12.0;
+              const spacing = 8.0;
               final itemWidth =
                   (constraints.maxWidth - (spacing * (crossAxisCount - 1))) /
                       crossAxisCount;
@@ -129,7 +126,7 @@ class DashboardScreen extends StatelessWidget {
               );
             },
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 16),
           const FollowUpCalendarCard(),
           const SizedBox(height: 22),
           const WeeklyLeadsChartCard(),

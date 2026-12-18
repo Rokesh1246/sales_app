@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
-import '../../core/widgets/app_logo.dart';
+import '../../core/utils/app_logger.dart';
+import '../../core/widgets/app_dot_loader.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/profile_provider.dart';
 
@@ -28,21 +29,28 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit({bool? forceAdmin}) async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final valid = _formKey.currentState?.validate() ?? false;
+    AppLogger.d(
+      'LoginScreen._submit tapped (valid=$valid, forceAdmin=$forceAdmin, email=${_emailCtrl.text.trim()})',
+    );
+    if (!valid) return;
     final profileProvider = context.read<ProfileProvider>();
     context.read<NavigationProvider>().selectSection(
           context.read<NavigationProvider>().currentSection,
         );
-    await profileProvider.login(
+    final ok = await profileProvider.login(
       email: _emailCtrl.text,
       password: _passwordCtrl.text,
       forceAdmin: forceAdmin,
     );
+    AppLogger.d('LoginScreen._submit completed -> success=$ok');
   }
 
   @override
   Widget build(BuildContext context) {
-    final isLoading = context.watch<ProfileProvider>().isLoading;
+    final profileProvider = context.watch<ProfileProvider>();
+    final isLoading = profileProvider.isLoading;
+    final errorMessage = profileProvider.errorMessage;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -55,10 +63,28 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Center(
-                    child: AppLogo(
-                      logoText: 'SAAS',
-                      fontSize: 24,
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 16,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Image.asset(
+                        'assets/images/salespro_logo.jpg',
+                        height: 96,
+                        fit: BoxFit.contain,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 24),
@@ -162,6 +188,45 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ? 'Password is required'
                                 : null,
                           ),
+                          if (errorMessage != null &&
+                              errorMessage.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.danger.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color:
+                                      AppColors.danger.withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.error_outline_rounded,
+                                    size: 18,
+                                    color: AppColors.danger,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      errorMessage,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.danger,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 20),
                           SizedBox(
                             width: double.infinity,
@@ -177,14 +242,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ),
                               child: isLoading
-                                  ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
+                                  ? const AppDotLoader.button()
                                   : const Text(
                                       'Sign In',
                                       style: TextStyle(

@@ -28,7 +28,7 @@ class SalesApp extends StatelessWidget {
         initialAuthenticated: initialAuthenticated,
       ),
       child: MaterialApp(
-        title: 'SAAS Sales',
+        title: 'SalesPro',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         home: Consumer<ProfileProvider>(

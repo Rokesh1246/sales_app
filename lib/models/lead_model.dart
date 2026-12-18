@@ -15,6 +15,7 @@ class LeadModel {
     this.nextFollowUpAt,
     this.followUpNotes,
     this.notes,
+    this.customFieldValues = const {},
   });
 
   final String id;
@@ -38,7 +39,20 @@ class LeadModel {
   /// Last remark / general notes entered for this lead.
   final String? notes;
 
+  /// Dynamic form field values keyed by [LeadFormFieldModel.id].
+  final Map<String, String> customFieldValues;
+
   factory LeadModel.fromJson(Map<String, dynamic> json) {
+    final rawCustom = json['custom_fields'] ?? json['customFieldValues'];
+    final parsedCustom = <String, String>{};
+    if (rawCustom is Map) {
+      for (final entry in rawCustom.entries) {
+        final value = entry.value?.toString() ?? '';
+        if (value.isNotEmpty) {
+          parsedCustom[entry.key.toString()] = value;
+        }
+      }
+    }
     return LeadModel(
       id: (json['id'] ?? '').toString(),
       companyName:
@@ -63,6 +77,7 @@ class LeadModel {
       ),
       followUpNotes:
           (json['follow_up_notes'] ?? json['followUpNotes'])?.toString(),
+      customFieldValues: parsedCustom,
     );
   }
 
@@ -82,6 +97,7 @@ class LeadModel {
       'created_at': createdAt.toIso8601String(),
       'next_follow_up_at': nextFollowUpAt?.toIso8601String(),
       'follow_up_notes': followUpNotes,
+      'custom_fields': customFieldValues,
     };
   }
 
@@ -101,6 +117,7 @@ class LeadModel {
     bool clearNextFollowUpAt = false,
     String? followUpNotes,
     String? notes,
+    Map<String, String>? customFieldValues,
   }) {
     return LeadModel(
       id: id ?? this.id,
@@ -118,6 +135,7 @@ class LeadModel {
           clearNextFollowUpAt ? null : (nextFollowUpAt ?? this.nextFollowUpAt),
       followUpNotes: followUpNotes ?? this.followUpNotes,
       notes: notes ?? this.notes,
+      customFieldValues: customFieldValues ?? this.customFieldValues,
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 /// Employee record model matching the backend payload and My Employees views.
 class EmployeeModel {
   const EmployeeModel({
@@ -9,7 +11,11 @@ class EmployeeModel {
     required this.isActive,
     required this.createdAt,
     this.role = 'Employee',
+    this.branch = 'Branch 1',
+    this.department,
+    this.address,
     this.avatarUrl,
+    this.avatarBytes,
   });
 
   final String id;
@@ -20,7 +26,11 @@ class EmployeeModel {
   final bool isActive;
   final DateTime createdAt;
   final String role;
+  final String branch;
+  final String? department;
+  final String? address;
   final String? avatarUrl;
+  final Uint8List? avatarBytes;
 
   String get fullName => '$firstName $lastName'.trim();
 
@@ -46,6 +56,9 @@ class EmployeeModel {
           ) ??
           DateTime.now(),
       role: (json['role'] ?? 'Employee').toString(),
+      branch: (json['branch'] ?? 'Branch 1').toString(),
+      department: json['department']?.toString(),
+      address: json['address']?.toString(),
       avatarUrl: (json['avatar_url'] ?? json['avatarUrl'])?.toString(),
     );
   }
@@ -60,6 +73,9 @@ class EmployeeModel {
       'is_active': isActive,
       'created_at': createdAt.toIso8601String(),
       'role': role,
+      'branch': branch,
+      'department': department,
+      'address': address,
       'avatar_url': avatarUrl,
     };
   }
@@ -73,7 +89,12 @@ class EmployeeModel {
     bool? isActive,
     DateTime? createdAt,
     String? role,
+    String? branch,
+    String? department,
+    String? address,
     String? avatarUrl,
+    Uint8List? avatarBytes,
+    bool clearAvatar = false,
   }) {
     return EmployeeModel(
       id: id ?? this.id,
@@ -84,7 +105,11 @@ class EmployeeModel {
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
       role: role ?? this.role,
-      avatarUrl: avatarUrl ?? this.avatarUrl,
+      branch: branch ?? this.branch,
+      department: department ?? this.department,
+      address: address ?? this.address,
+      avatarUrl: clearAvatar ? null : (avatarUrl ?? this.avatarUrl),
+      avatarBytes: clearAvatar ? null : (avatarBytes ?? this.avatarBytes),
     );
   }
 }
