@@ -6,6 +6,8 @@ import '../../core/utils/app_logger.dart';
 import '../../core/widgets/app_dot_loader.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/profile_provider.dart';
+import 'register_screen.dart';
+import 'reset_password_screen.dart';
 
 /// Mobile Login screen supporting Email/Password sign-in and role-based access.
 class LoginScreen extends StatefulWidget {
@@ -44,6 +46,28 @@ class _LoginScreenState extends State<LoginScreen> {
       forceAdmin: forceAdmin,
     );
     AppLogger.d('LoginScreen._submit completed -> success=$ok');
+  }
+
+  void _openResetPassword() {
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ResetPasswordScreen(
+          initialEmail: _emailCtrl.text.trim(),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openRegister() async {
+    FocusScope.of(context).unfocus();
+    final createdEmail = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => const RegisterScreen(),
+      ),
+    );
+    if (!mounted || createdEmail == null || createdEmail.isEmpty) return;
+    _emailCtrl.text = createdEmail;
   }
 
   @override
@@ -188,6 +212,29 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ? 'Password is required'
                                 : null,
                           ),
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: isLoading ? null : _openResetPassword,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 4,
+                                ),
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: const Text(
+                                'Reset Password',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ),
                           if (errorMessage != null &&
                               errorMessage.isNotEmpty) ...[
                             const SizedBox(height: 12),
@@ -314,6 +361,28 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                          const SizedBox(height: 12),
+                          Center(
+                            child: TextButton(
+                              onPressed: isLoading ? null : _openRegister,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: const Text(
+                                "Don't have an account? Create Account",
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),

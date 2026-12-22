@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:freight_engage_global_network/app.dart';
@@ -7,6 +8,7 @@ import 'package:freight_engage_global_network/core/widgets/app_dot_loader.dart';
 import 'package:freight_engage_global_network/core/widgets/app_header.dart';
 import 'package:freight_engage_global_network/core/widgets/app_svg_icon.dart';
 import 'package:freight_engage_global_network/models/lead_form_field_model.dart';
+import 'package:freight_engage_global_network/models/lead_model.dart';
 import 'package:freight_engage_global_network/models/user_profile.dart';
 import 'package:freight_engage_global_network/providers/profile_provider.dart';
 import 'package:freight_engage_global_network/services/api_client.dart';
@@ -570,6 +572,54 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final mockClient = MockClient((request) async {
+        if (request.url.toString() ==
+            'https://crm.freightengage.com/auth/users/me/') {
+          expect(
+            request.headers['Authorization'],
+            'Bearer jwt_access_token_123',
+          );
+          if (request.method == 'PATCH') {
+            expect(
+              request.headers['content-type']?.toLowerCase(),
+              startsWith('multipart/form-data'),
+            );
+            return http.Response(
+              jsonEncode({
+                'id': 1,
+                'email': 'win@gmail.com',
+                'phone': '9999999999',
+                'first_name': 'John',
+                'last_name': 'Web',
+                'profile_picture': null,
+                'is_active': true,
+                'is_staff': true,
+                'is_superuser': false,
+                'groups': [1],
+                'group_names': ['Admin'],
+                'client': 'SalesPro',
+              }),
+              200,
+            );
+          }
+          expect(request.method, 'GET');
+          return http.Response(
+            jsonEncode({
+              'id': 1,
+              'email': 'win@gmail.com',
+              'phone': '+91 98401 00001',
+              'first_name': 'Win',
+              'last_name': 'Web',
+              'profile_picture': null,
+              'is_active': true,
+              'is_staff': true,
+              'is_superuser': false,
+              'groups': [1],
+              'group_names': ['Admin'],
+              'client': 'SalesPro',
+            }),
+            200,
+          );
+        }
         expect(
           request.url.toString(),
           'https://crm.freightengage.com/auth/jwt/create/',
@@ -671,22 +721,23 @@ void main() {
       expect(find.text('My Details'), findsOneWidget);
       expect(find.text('Upload Photo'), findsOneWidget);
 
-      // Edit Profile -> verify Mobile field is disabled -> submit changes for TL Approval
+      // Edit Profile -> update First Name & Phone via multipart PATCH /auth/users/me/
       await tester.tap(find.text('Edit Profile'));
       await tester.pumpAndSettle();
-      final mobileField = tester.widget<TextFormField>(
-        find.widgetWithText(TextFormField, '+91 98401 00001'),
-      );
-      expect(mobileField.enabled, isFalse);
-
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Win Web'),
-        'Win Web Updated',
+        find.widgetWithText(TextFormField, 'Enter first name'),
+        'John',
       );
-      await tester.ensureVisible(find.text('Submit for TL Approval'));
-      await tester.tap(find.text('Submit for TL Approval'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter phone number'),
+        '9999999999',
+      );
+      await tester.ensureVisible(find.text('Save Changes'));
+      await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
-      expect(find.text('Pending TL Approval'), findsOneWidget);
+      expect(find.text('Profile updated successfully'), findsOneWidget);
+      expect(find.text('John'), findsOneWidget);
+      expect(find.text('9999999999'), findsOneWidget);
 
       // Dismiss SnackBar, scroll down to Sign Out and log out
       await tester.pump(const Duration(seconds: 5));
@@ -1099,6 +1150,1981 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Welcome Back'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Reset Password calls POST /auth/users/reset_password/ and verifies OTP via POST /verify-email-otp/',
+    (WidgetTester tester) async {
+      var resetRequestCount = 0;
+      var verifyRequestCount = 0;
+      String? lastAuthHeader;
+      String? lastEmail;
+      String? lastOtp;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          lastAuthHeader = request.headers['Authorization'];
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+
+          if (request.url.toString() ==
+              'https://crm.freightengage.com/auth/users/reset_password/') {
+            lastEmail = body['email'] as String?;
+            resetRequestCount++;
+            if (lastEmail == 'missing@example.com') {
+              return http.Response(
+                jsonEncode({
+                  'email': ['User with given email does not exist.'],
+                }),
+                400,
+              );
+            }
+            // Standard Djoser reset_password response is 204 No Content
+            return http.Response('', 204);
+          }
+
+          if (request.url.toString() ==
+              'https://crm.freightengage.com/verify-email-otp/') {
+            lastEmail = body['email'] as String?;
+            lastOtp = body['otp'] as String?;
+            verifyRequestCount++;
+            if (lastOtp != '123456') {
+              return http.Response(
+                jsonEncode({'detail': 'Invalid or expired OTP.'}),
+                400,
+              );
+            }
+            return http.Response(
+              jsonEncode({'detail': 'OTP verified successfully.'}),
+              200,
+            );
+          }
+
+          return http.Response('Not found', 404);
+        }),
+      );
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(repository: SalesRepository(apiClient: apiClient)),
+      );
+      await tester.pumpAndSettle();
+
+      // Open Reset Password screen from LoginScreen
+      expect(find.text('Reset Password'), findsOneWidget);
+      await tester.tap(find.text('Reset Password'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Reset Password Request'), findsOneWidget);
+      // Pre-filled with login screen email
+      expect(find.text('win@gmail.com'), findsOneWidget);
+
+      // Validation check on invalid email
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your registered email'),
+        'not-an-email',
+      );
+      await tester.tap(find.text('Send Reset Request'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a valid email address'), findsOneWidget);
+      expect(resetRequestCount, 0);
+
+      // Server error check
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your registered email'),
+        'missing@example.com',
+      );
+      await tester.tap(find.text('Send Reset Request'));
+      await tester.pumpAndSettle();
+      expect(resetRequestCount, 1);
+      expect(lastAuthHeader, isNull);
+      expect(
+        find.text('User with given email does not exist.'),
+        findsOneWidget,
+      );
+
+      // Successful reset request (204 No Content) -> Verify Your Email (OTP step)
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your registered email'),
+        'client@example.com',
+      );
+      await tester.tap(find.text('Send Reset Request'));
+      await tester.pumpAndSettle();
+
+      expect(resetRequestCount, 2);
+      expect(lastEmail, 'client@example.com');
+      expect(lastAuthHeader, isNull);
+      expect(find.text('Verify Your Email'), findsOneWidget);
+      expect(find.text('client@example.com'), findsOneWidget);
+
+      // Resend email calls reset API again
+      await tester.tap(find.text('Resend Reset Email'));
+      await tester.pumpAndSettle();
+      expect(resetRequestCount, 3);
+      expect(
+        find.text('Reset email resent to client@example.com'),
+        findsOneWidget,
+      );
+      ScaffoldMessenger.of(tester.element(find.text('Verify OTP')))
+          .clearSnackBars();
+      await tester.pumpAndSettle();
+
+      // Invalid OTP length validation
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        '123',
+      );
+      await tester.tap(find.text('Verify OTP'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a valid 6-digit OTP'), findsOneWidget);
+      expect(verifyRequestCount, 0);
+
+      // Wrong OTP shows API error
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        '000000',
+      );
+      await tester.tap(find.text('Verify OTP'));
+      await tester.pumpAndSettle();
+      expect(verifyRequestCount, 1);
+      expect(lastEmail, 'client@example.com');
+      expect(lastOtp, '000000');
+      expect(lastAuthHeader, isNull);
+      expect(find.text('Invalid or expired OTP.'), findsOneWidget);
+
+      // Correct OTP verifies successfully
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        '123456',
+      );
+      await tester.tap(find.text('Verify OTP'));
+      await tester.pumpAndSettle();
+      expect(verifyRequestCount, 2);
+      expect(lastEmail, 'client@example.com');
+      expect(lastOtp, '123456');
+      expect(find.text('Email Verified'), findsOneWidget);
+      expect(find.text('OTP verified successfully.'), findsOneWidget);
+
+      // Return to LoginScreen
+      await tester.tap(find.text('Back to Login'));
+      await tester.pumpAndSettle();
+      expect(find.text('Welcome Back'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Profile Change Password calls POST /auth/users/set_password/ with Authorization header and password payload',
+    (WidgetTester tester) async {
+      var requestCount = 0;
+      String? lastAuthHeader;
+      Map<String, dynamic>? lastBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          if (request.url.toString() ==
+              'https://crm.freightengage.com/auth/users/me/') {
+            expect(request.method, 'GET');
+            expect(request.headers['Authorization'], 'Bearer access_tok_abc');
+            return http.Response(
+              jsonEncode({
+                'id': 7,
+                'email': 'win@gmail.com',
+                'phone': '+91 98401 00001',
+                'first_name': 'Win',
+                'last_name': 'Web',
+                'profile_picture': null,
+                'is_active': true,
+                'is_staff': true,
+                'is_superuser': false,
+                'groups': [1],
+                'group_names': ['Admin'],
+                'client': 'SalesPro',
+              }),
+              200,
+            );
+          }
+          if (request.url.toString() ==
+              'https://crm.freightengage.com/auth/users/set_password/') {
+            expect(request.method, 'POST');
+            lastAuthHeader = request.headers['Authorization'];
+            lastBody = jsonDecode(request.body) as Map<String, dynamic>;
+            requestCount++;
+            if (lastBody!['current_password'] == 'WrongPass123') {
+              return http.Response(
+                jsonEncode({
+                  'current_password': ['Invalid password.'],
+                }),
+                400,
+              );
+            }
+            return http.Response('', 204);
+          }
+          return http.Response('Not found', 404);
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'access_tok_abc',
+        refreshToken: 'refresh_tok_xyz',
+      );
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(
+          repository: SalesRepository(apiClient: apiClient),
+          initialAuthenticated: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open Profile -> scroll to Change Password -> tap
+      await tester.tap(find.byTooltip('Profile'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Change Password'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Change Password'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update Your Password'), findsOneWidget);
+
+      // Mismatched confirm password validation
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter current password'),
+        'OldPassword123',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter new password'),
+        'NewPassword123',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Re-enter new password'),
+        'Different123',
+      );
+      await tester.ensureVisible(find.text('Update Password'));
+      await tester.tap(find.text('Update Password'));
+      await tester.pumpAndSettle();
+      expect(find.text('Passwords do not match'), findsOneWidget);
+      expect(requestCount, 0);
+
+      // Wrong current password error from server
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter current password'),
+        'WrongPass123',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Re-enter new password'),
+        'NewPassword123',
+      );
+      await tester.ensureVisible(find.text('Update Password'));
+      await tester.tap(find.text('Update Password'));
+      await tester.pumpAndSettle();
+      expect(requestCount, 1);
+      expect(lastAuthHeader, 'Bearer access_tok_abc');
+      expect(find.text('Invalid password.'), findsOneWidget);
+
+      // Valid password update
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter current password'),
+        'OldPassword123',
+      );
+      await tester.ensureVisible(find.text('Update Password'));
+      await tester.tap(find.text('Update Password'));
+      await tester.pumpAndSettle();
+
+      expect(requestCount, 2);
+      expect(lastAuthHeader, 'Bearer access_tok_abc');
+      expect(lastBody, {
+        'current_password': 'OldPassword123',
+        'new_password': 'NewPassword123',
+        're_new_password': 'NewPassword123',
+      });
+      expect(find.text('My Profile'), findsOneWidget);
+      expect(find.text('Password changed successfully'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Opening Profile page calls GET /auth/users/me/ and maps all User object fields',
+    (WidgetTester tester) async {
+      String? authHeader;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(
+            request.url.toString(),
+            'https://crm.freightengage.com/auth/users/me/',
+          );
+          authHeader = request.headers['Authorization'];
+          return http.Response(
+            jsonEncode({
+              'id': 42,
+              'email': 'arun@freightengage.com',
+              'phone': '+91 98765 43210',
+              'first_name': 'Arun',
+              'last_name': 'Kumar',
+              'profile_picture': '/media/profiles/arun.jpg',
+              'is_active': true,
+              'is_staff': true,
+              'is_superuser': false,
+              'groups': [1, 3],
+              'group_names': ['Admin', 'Sales'],
+              'client': 'FreightEngage Pvt Ltd',
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'me_access_token',
+        refreshToken: 'me_refresh_token',
+      );
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(
+          repository: SalesRepository(apiClient: apiClient),
+          initialAuthenticated: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Profile'));
+      await tester.pumpAndSettle();
+
+      expect(authHeader, 'Bearer me_access_token');
+      expect(find.text('Arun Kumar'), findsWidgets);
+      expect(find.text('Arun'), findsOneWidget);
+      expect(find.text('Kumar'), findsOneWidget);
+      expect(find.text('arun@freightengage.com'), findsOneWidget);
+      expect(find.text('+91 98765 43210'), findsOneWidget);
+      expect(find.text('Active'), findsOneWidget);
+      expect(find.text('Admin, Sales'), findsOneWidget);
+      expect(find.text('FreightEngage Pvt Ltd'), findsWidgets);
+
+      final ctx = tester.element(find.text('My Profile'));
+      final profile = ctx.read<ProfileProvider>().profile;
+      expect(profile.id, '42');
+      expect(profile.email, 'arun@freightengage.com');
+      expect(profile.phone, '+91 98765 43210');
+      expect(profile.firstName, 'Arun');
+      expect(profile.lastName, 'Kumar');
+      expect(
+        profile.avatarUrl,
+        'https://crm.freightengage.com/media/profiles/arun.jpg',
+      );
+      expect(profile.isActive, isTrue);
+      expect(profile.isStaff, isTrue);
+      expect(profile.isSuperuser, isFalse);
+      expect(profile.groups, [1, 3]);
+      expect(profile.groupNames, ['Admin', 'Sales']);
+      expect(profile.client, 'FreightEngage Pvt Ltd');
+      expect(profile.canManageEmployees, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Profile edit sends multipart/form-data PATCH /auth/users/me/ with Authorization header, first_name, phone, and profile_picture file',
+    (WidgetTester tester) async {
+      String? lastMethod;
+      String? lastAuthHeader;
+      String? lastContentType;
+      String? lastBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          lastMethod = request.method;
+          lastAuthHeader = request.headers['Authorization'];
+          lastContentType = request.headers['content-type'];
+          lastBody = request.body;
+
+          expect(
+            request.url.toString(),
+            'https://crm.freightengage.com/auth/users/me/',
+          );
+          if (request.method == 'PATCH') {
+            return http.Response(
+              jsonEncode({
+                'id': 42,
+                'email': 'john@freightengage.com',
+                'phone': '9999999999',
+                'first_name': 'John',
+                'last_name': 'Doe',
+                'profile_picture': '/media/profiles/john.jpg',
+                'is_active': true,
+                'is_staff': true,
+                'is_superuser': false,
+                'groups': [1],
+                'group_names': ['Admin'],
+                'client': 'FreightEngage Pvt Ltd',
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'id': 42,
+              'email': 'john@freightengage.com',
+              'phone': '8888888888',
+              'first_name': 'Old',
+              'last_name': 'Doe',
+              'profile_picture': null,
+              'is_active': true,
+              'is_staff': true,
+              'is_superuser': false,
+              'groups': [1],
+              'group_names': ['Admin'],
+              'client': 'FreightEngage Pvt Ltd',
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'patch_access_token',
+        refreshToken: 'patch_refresh_token',
+      );
+
+      // Verify multipart file upload directly via ApiClient
+      final fakeImageBytes = Uint8List.fromList([137, 80, 78, 71, 13, 10, 26]);
+      final apiResult = await apiClient.updateCurrentUserProfile(
+        firstName: 'John',
+        phone: '9999999999',
+        profilePictureBytes: fakeImageBytes,
+        profilePictureFilename: 'avatar.png',
+      );
+      expect(lastMethod, 'PATCH');
+      expect(lastAuthHeader, 'Bearer patch_access_token');
+      expect(
+        lastContentType?.toLowerCase(),
+        startsWith('multipart/form-data'),
+      );
+      expect(lastBody, contains('name="first_name"'));
+      expect(lastBody, contains('John'));
+      expect(lastBody, contains('name="phone"'));
+      expect(lastBody, contains('9999999999'));
+      expect(lastBody, contains('name="profile_picture"'));
+      expect(lastBody, contains('filename="avatar.png"'));
+      expect(
+        apiResult['profile_picture'],
+        'https://crm.freightengage.com/media/profiles/john.jpg',
+      );
+
+      // Verify UI edit flow in ProfileSheet
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(
+          repository: SalesRepository(apiClient: apiClient),
+          initialAuthenticated: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Profile'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit Profile'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter first name'),
+        'John',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter phone number'),
+        '9999999999',
+      );
+      await tester.ensureVisible(find.text('Save Changes'));
+      await tester.tap(find.text('Save Changes'));
+      await tester.pumpAndSettle();
+
+      expect(lastMethod, 'PATCH');
+      expect(lastAuthHeader, 'Bearer patch_access_token');
+      expect(
+        lastContentType?.toLowerCase(),
+        startsWith('multipart/form-data'),
+      );
+      expect(find.text('Profile updated successfully'), findsOneWidget);
+      expect(find.text('John Doe'), findsWidgets);
+      expect(find.text('9999999999'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Register screen calls POST /auth/users/ without auth header and pre-fills email on LoginScreen',
+    (WidgetTester tester) async {
+      var requestCount = 0;
+      String? lastAuthHeader;
+      Map<String, dynamic>? lastBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(
+            request.url.toString(),
+            'https://crm.freightengage.com/auth/users/',
+          );
+          lastAuthHeader = request.headers['Authorization'];
+          lastBody = jsonDecode(request.body) as Map<String, dynamic>;
+          requestCount++;
+          if (lastBody!['email'] == 'exists@example.com') {
+            return http.Response(
+              jsonEncode({
+                'email': ['user with this email already exists.'],
+              }),
+              400,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'id': 1,
+              'email': lastBody!['email'],
+              'first_name': lastBody!['first_name'],
+            }),
+            201,
+          );
+        }),
+      );
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(repository: SalesRepository(apiClient: apiClient)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.text("Don't have an account? Create Account"),
+      );
+      await tester.tap(find.text("Don't have an account? Create Account"));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Register'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter first name'),
+        'John',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter last name'),
+        'Doe',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your email'),
+        'exists@example.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter phone number'),
+        '9999999999',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Create a password'),
+        'Password123',
+      );
+      await tester.ensureVisible(find.text('Create Account').last);
+      await tester.tap(find.text('Create Account').last);
+      await tester.pumpAndSettle();
+
+      expect(requestCount, 1);
+      expect(lastAuthHeader, isNull);
+      expect(find.text('user with this email already exists.'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your email'),
+        'user@example.com',
+      );
+      await tester.ensureVisible(find.text('Create Account').last);
+      await tester.tap(find.text('Create Account').last);
+      await tester.pumpAndSettle();
+
+      expect(requestCount, 2);
+      expect(lastAuthHeader, isNull);
+      expect(lastBody, {
+        'email': 'user@example.com',
+        'password': 'Password123',
+        'phone': '9999999999',
+        'first_name': 'John',
+        'last_name': 'Doe',
+      });
+      expect(find.text('Welcome Back'), findsOneWidget);
+      expect(
+        find.text('Account created successfully. Please sign in.'),
+        findsOneWidget,
+      );
+      expect(find.text('user@example.com'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Reset password confirm calls POST /auth/users/reset_password_confirm/ without auth header',
+    (WidgetTester tester) async {
+      var requestCount = 0;
+      String? lastAuthHeader;
+      Map<String, dynamic>? lastBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(
+            request.url.toString(),
+            'https://crm.freightengage.com/auth/users/reset_password_confirm/',
+          );
+          lastAuthHeader = request.headers['Authorization'];
+          lastBody = jsonDecode(request.body) as Map<String, dynamic>;
+          requestCount++;
+          if (lastBody!['token'] == 'bad-token') {
+            return http.Response(
+              jsonEncode({'token': ['Invalid token for given user.']}),
+              400,
+            );
+          }
+          return http.Response('', 204);
+        }),
+      );
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(repository: SalesRepository(apiClient: apiClient)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Reset Password'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.text('Have Reset UID & Token? Set New Password'),
+      );
+      await tester.tap(find.text('Have Reset UID & Token? Set New Password'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Set New Password'), findsOneWidget);
+
+      // Mismatch validation
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter reset UID'),
+        'Mg',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter reset token'),
+        'bad-token',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter new password'),
+        'NewPassword123',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Re-enter new password'),
+        'Mismatch123',
+      );
+      await tester.ensureVisible(find.text('Confirm Password Reset'));
+      await tester.tap(find.text('Confirm Password Reset'));
+      await tester.pumpAndSettle();
+      expect(find.text('Passwords do not match'), findsOneWidget);
+      expect(requestCount, 0);
+
+      // Server 400 error
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Re-enter new password'),
+        'NewPassword123',
+      );
+      await tester.ensureVisible(find.text('Confirm Password Reset'));
+      await tester.tap(find.text('Confirm Password Reset'));
+      await tester.pumpAndSettle();
+      expect(requestCount, 1);
+      expect(lastAuthHeader, isNull);
+      expect(find.text('Invalid token for given user.'), findsOneWidget);
+
+      // Success 204
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter reset token'),
+        'valid-token-123',
+      );
+      await tester.ensureVisible(find.text('Confirm Password Reset'));
+      await tester.tap(find.text('Confirm Password Reset'));
+      await tester.pumpAndSettle();
+
+      expect(requestCount, 2);
+      expect(lastAuthHeader, isNull);
+      expect(lastBody, {
+        'uid': 'Mg',
+        'token': 'valid-token-123',
+        'new_password': 'NewPassword123',
+        're_new_password': 'NewPassword123',
+      });
+      expect(find.text('Password Reset Complete'), findsOneWidget);
+
+      await tester.tap(find.text('Back to Login'));
+      await tester.pumpAndSettle();
+      expect(find.text('Welcome Back'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Send Email OTP calls POST /send-email-otp/ without auth header and shows server message',
+    (WidgetTester tester) async {
+      var sendOtpCount = 0;
+      String? lastAuthHeader;
+      Map<String, dynamic>? lastBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          lastAuthHeader = request.headers['Authorization'];
+          lastBody = jsonDecode(request.body) as Map<String, dynamic>;
+          if (request.url.toString() ==
+              'https://crm.freightengage.com/auth/users/reset_password/') {
+            return http.Response('', 204);
+          }
+          if (request.url.toString() ==
+              'https://crm.freightengage.com/send-email-otp/') {
+            sendOtpCount++;
+            return http.Response(
+              jsonEncode({'message': 'OTP sent successfully'}),
+              200,
+            );
+          }
+          return http.Response('Not found', 404);
+        }),
+      );
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(repository: SalesRepository(apiClient: apiClient)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Reset Password'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your registered email'),
+        'client@example.com',
+      );
+      await tester.tap(find.text('Send Reset Request'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Send Email OTP'));
+      await tester.tap(find.text('Send Email OTP'));
+      await tester.pumpAndSettle();
+
+      expect(sendOtpCount, 1);
+      expect(lastAuthHeader, isNull);
+      expect(lastBody, {'email': 'client@example.com'});
+      expect(find.text('OTP sent successfully'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Check Email calls GET /check-email/?email=... without auth header and renders status badge',
+    (WidgetTester tester) async {
+      var callCount = 0;
+      String? lastAuthHeader;
+      String? lastEmailQuery;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/check-email/');
+          lastAuthHeader = request.headers['Authorization'];
+          lastEmailQuery = request.url.queryParameters['email'];
+          callCount++;
+
+          if (lastEmailQuery == 'new@example.com') {
+            return http.Response(
+              jsonEncode({
+                'exists': false,
+                'is_superuser': false,
+                'group_names': [],
+                'is_verified': false,
+                'allowed': true,
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'exists': true,
+              'is_superuser': false,
+              'group_names': ['user'],
+              'is_verified': true,
+              'allowed': true,
+            }),
+            200,
+          );
+        }),
+      );
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(repository: SalesRepository(apiClient: apiClient)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.text("Don't have an account? Create Account"),
+      );
+      await tester.tap(find.text("Don't have an account? Create Account"));
+      await tester.pumpAndSettle();
+
+      // Existing registered email
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your email'),
+        'client@example.com',
+      );
+      await tester.tap(find.text('Check'));
+      await tester.pumpAndSettle();
+
+      expect(callCount, 1);
+      expect(lastAuthHeader, isNull);
+      expect(lastEmailQuery, 'client@example.com');
+      expect(find.text('Email already registered'), findsOneWidget);
+
+      // Available email
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your email'),
+        'new@example.com',
+      );
+      await tester.tap(find.text('Check'));
+      await tester.pumpAndSettle();
+
+      expect(callCount, 2);
+      expect(lastEmailQuery, 'new@example.com');
+      expect(find.text('Email is available'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'List Custom Fields calls GET /custom-fields/ with Authorization header and maps fields',
+    (WidgetTester tester) async {
+      String? authHeader;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          if (request.url.path == '/custom-fields/') {
+            expect(request.method, 'GET');
+            authHeader = request.headers['Authorization'];
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 1,
+                  'client_id': 1,
+                  'entity_type': 'lead',
+                  'field_key': 'budget',
+                  'field_label': 'budget',
+                  'field_type': 'number',
+                  'placeholder': '',
+                  'help_text': '',
+                  'options': [],
+                  'validation_rules': {},
+                  'default_value': null,
+                  'is_required': false,
+                  'is_active': true,
+                  'is_archived': false,
+                  'sort_order': 10,
+                  'section_name': 'finance',
+                  'created_at': '2026-12-16T10:45:58.001280Z',
+                  'updated_at': '2026-12-16T10:45:58.002408Z',
+                },
+                {
+                  'id': 2,
+                  'client_id': 1,
+                  'entity_type': 'lead',
+                  'field_key': 'property_type',
+                  'field_label': 'Property type',
+                  'field_type': 'select',
+                  'placeholder': '',
+                  'help_text': '',
+                  'options': [
+                    {'label': 'Apartment', 'value': 'apt'},
+                    {'label': 'House', 'value': 'house'},
+                  ],
+                  'validation_rules': {},
+                  'default_value': null,
+                  'is_required': true,
+                  'is_active': true,
+                  'is_archived': false,
+                  'sort_order': 10,
+                  'section_name': '',
+                  'created_at': '2026-12-19T11:55:10.350151Z',
+                  'updated_at': '2026-12-19T11:55:10.350261Z',
+                },
+              ]),
+              200,
+            );
+          }
+          return http.Response('Not found', 404);
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'cf_access_token',
+        refreshToken: 'cf_refresh_token',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final fields = await repo.fetchLeadFormFields();
+
+      expect(authHeader, 'Bearer cf_access_token');
+      expect(fields.length, 2);
+      expect(fields[0].id, '1');
+      expect(fields[0].name, 'budget');
+      expect(fields[0].fieldKey, 'budget');
+      expect(fields[0].answerType, LeadFieldAnswerType.number);
+      expect(fields[0].groupName, 'finance');
+      expect(fields[0].isRequired, isFalse);
+      expect(fields[0].showOnLeadForm, isTrue);
+
+      expect(fields[1].id, '2');
+      expect(fields[1].name, 'Property type');
+      expect(fields[1].answerType, LeadFieldAnswerType.select);
+      expect(fields[1].isRequired, isTrue);
+      expect(fields[1].options.length, 2);
+      expect(fields[1].options[0].label, 'Apartment');
+      expect(fields[1].options[0].value, 'apt');
+    },
+  );
+
+  testWidgets(
+    'Create Custom Field calls POST /custom-fields/ with Authorization header for select and number fields',
+    (WidgetTester tester) async {
+      final recordedPayloads = <Map<String, dynamic>>[];
+      String? authHeader;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/custom-fields/');
+          authHeader = request.headers['Authorization'];
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          recordedPayloads.add(body);
+          return http.Response(
+            jsonEncode({
+              'id': recordedPayloads.length,
+              'client_id': 1,
+              ...body,
+              'created_at': '2026-12-22T10:00:00Z',
+            }),
+            201,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'cf_create_token',
+        refreshToken: 'cf_create_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+
+      final selectField = await repo.createLeadFormField(
+        name: 'Property type',
+        answerType: LeadFieldAnswerType.select,
+        isRequired: true,
+        showOnLeadForm: true,
+        sortOrder: 10,
+        options: const [
+          CustomFieldOption(value: 'apt', label: 'Apartment'),
+          CustomFieldOption(value: 'house', label: 'House'),
+        ],
+      );
+      final numberField = await repo.createLeadFormField(
+        name: 'Budget',
+        fieldKey: 'amount',
+        answerType: LeadFieldAnswerType.number,
+        isRequired: false,
+        showOnLeadForm: true,
+        sortOrder: 20,
+      );
+
+      expect(authHeader, 'Bearer cf_create_token');
+      expect(recordedPayloads[0], {
+        'entity_type': 'lead',
+        'field_key': 'property_type',
+        'field_label': 'Property type',
+        'field_type': 'select',
+        'is_required': true,
+        'is_active': true,
+        'sort_order': 10,
+        'options': [
+          {'label': 'Apartment', 'value': 'apt'},
+          {'label': 'House', 'value': 'house'},
+        ],
+      });
+      expect(recordedPayloads[1], {
+        'entity_type': 'lead',
+        'field_key': 'amount',
+        'field_label': 'Budget',
+        'field_type': 'number',
+        'is_required': false,
+        'is_active': true,
+        'sort_order': 20,
+      });
+      expect(selectField.id, '1');
+      expect(selectField.answerType, LeadFieldAnswerType.select);
+      expect(numberField.id, '2');
+      expect(numberField.fieldKey, 'amount');
+    },
+  );
+
+  testWidgets(
+    'Get Custom Field calls GET /custom-fields/{id}/ with Authorization header',
+    (WidgetTester tester) async {
+      String? authHeader;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/custom-fields/2/');
+          authHeader = request.headers['Authorization'];
+          return http.Response(
+            jsonEncode({
+              'id': 2,
+              'client_id': 1,
+              'entity_type': 'lead',
+              'field_key': 'property_type',
+              'field_label': 'Property type',
+              'field_type': 'select',
+              'options': [
+                {'label': 'Apartment', 'value': 'apt'},
+              ],
+              'is_required': true,
+              'is_active': true,
+              'is_archived': false,
+              'sort_order': 10,
+              'section_name': 'details',
+              'created_at': '2026-12-19T11:55:10.350151Z',
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'cf_get_token',
+        refreshToken: 'cf_get_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final field = await repo.fetchLeadFormFieldById('2');
+
+      expect(authHeader, 'Bearer cf_get_token');
+      expect(field, isNotNull);
+      expect(field!.id, '2');
+      expect(field.name, 'Property type');
+      expect(field.groupName, 'details');
+      expect(field.answerType, LeadFieldAnswerType.select);
+    },
+  );
+
+  testWidgets(
+    'Update Custom Field calls PATCH /custom-fields/{id}/ with Authorization header',
+    (WidgetTester tester) async {
+      String? authHeader;
+      Map<String, dynamic>? sentBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'PATCH');
+          expect(request.url.path, '/custom-fields/2/');
+          authHeader = request.headers['Authorization'];
+          sentBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'id': 2,
+              'field_key': 'property_type',
+              ...sentBody!,
+              'created_at': '2026-12-19T11:55:10.350151Z',
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'cf_patch_token',
+        refreshToken: 'cf_patch_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final updated = await repo.updateLeadFormField(
+        LeadFormFieldModel(
+          id: '2',
+          name: 'Property category',
+          groupName: 'details',
+          answerType: LeadFieldAnswerType.select,
+          isRequired: true,
+          showOnLeadForm: true,
+          sortOrder: 30,
+          options: const [CustomFieldOption(label: 'Villa', value: 'villa')],
+          createdAt: DateTime(2026, 12, 19),
+        ),
+      );
+
+      expect(authHeader, 'Bearer cf_patch_token');
+      expect(sentBody, {
+        'field_label': 'Property category',
+        'field_type': 'select',
+        'section_name': 'details',
+        'is_required': true,
+        'is_active': true,
+        'sort_order': 30,
+        'options': [
+          {'label': 'Villa', 'value': 'villa'},
+        ],
+      });
+      expect(updated.name, 'Property category');
+      expect(updated.sortOrder, 30);
+    },
+  );
+
+  testWidgets(
+    'Delete Custom Field calls DELETE /custom-fields/{id}/ handling both 204 and 200 archived responses',
+    (WidgetTester tester) async {
+      String? authHeader;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'DELETE');
+          authHeader = request.headers['Authorization'];
+          if (request.url.path == '/custom-fields/1/') {
+            return http.Response('', 204);
+          }
+          if (request.url.path == '/custom-fields/2/') {
+            return http.Response(
+              jsonEncode({
+                'id': 2,
+                'field_key': 'property_type',
+                'field_label': 'Property type',
+                'field_type': 'select',
+                'is_active': false,
+                'is_archived': true,
+                'created_at': '2026-12-19T11:55:10.350151Z',
+              }),
+              200,
+            );
+          }
+          return http.Response('Not found', 404);
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'cf_del_token',
+        refreshToken: 'cf_del_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final deleted = await repo.deleteLeadFormField('1');
+      final archived = await repo.deleteLeadFormField('2');
+
+      expect(authHeader, 'Bearer cf_del_token');
+      expect(deleted, isNull);
+      expect(archived, isNotNull);
+      expect(archived!.isArchived, isTrue);
+      expect(archived.showOnLeadForm, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Custom Field Status calls PATCH /custom-fields/{id}/status/ with Authorization header',
+    (WidgetTester tester) async {
+      String? authHeader;
+      Map<String, dynamic>? sentBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'PATCH');
+          expect(request.url.path, '/custom-fields/2/status/');
+          authHeader = request.headers['Authorization'];
+          sentBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'id': 2,
+              'field_key': 'property_type',
+              'field_label': 'Property type',
+              'field_type': 'select',
+              'is_active': false,
+              'is_archived': false,
+              'created_at': '2026-12-19T11:55:10.350151Z',
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'cf_status_token',
+        refreshToken: 'cf_status_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final updated = await repo.updateLeadFormFieldStatus(
+        field: LeadFormFieldModel(
+          id: '2',
+          name: 'Property type',
+          answerType: LeadFieldAnswerType.select,
+          showOnLeadForm: true,
+          createdAt: DateTime(2026, 12, 19),
+        ),
+        isActive: false,
+        isArchived: false,
+      );
+
+      expect(authHeader, 'Bearer cf_status_token');
+      expect(sentBody, {'is_active': false, 'is_archived': false});
+      expect(updated.showOnLeadForm, isFalse);
+      expect(updated.isArchived, isFalse);
+    },
+  );
+
+  testWidgets(
+    'List Leads calls GET /leads/ with Authorization header and optional status query param',
+    (WidgetTester tester) async {
+      String? authHeader;
+      String? statusQuery;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/leads/');
+          authHeader = request.headers['Authorization'];
+          statusQuery = request.url.queryParameters['status'];
+          return http.Response(
+            jsonEncode({
+              'count': 1,
+              'next': null,
+              'previous': null,
+              'results': [
+                {
+                  'id': 2,
+                  'client_id': 1,
+                  'user_id': 2,
+                  'company_name': 'Acme Realty',
+                  'name': 'Jane Doe',
+                  'customer_email': 'jane@example.com',
+                  'phone': '9876543210',
+                  'address': '12 MG Road, Chennai',
+                  'latitude': '13.0827000',
+                  'longitude': '80.2707000',
+                  'location_address': 'Chennai, Tamil Nadu',
+                  'remarks': 'Call back Friday',
+                  'status': 'qualified',
+                  'created_at': '2026-12-19T12:07:48.576308Z',
+                  'updated_at': '2026-12-19T12:07:48.576415Z',
+                  'custom_fields': [
+                    {
+                      'field_key': 'property_type',
+                      'field_label': 'Property type',
+                      'field_type': 'select',
+                      'value': 'apt',
+                    },
+                  ],
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'leads_list_token',
+        refreshToken: 'leads_list_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final leads = await repo.fetchLeads(status: 'Qualified');
+
+      expect(authHeader, 'Bearer leads_list_token');
+      expect(statusQuery, 'qualified');
+      expect(leads.length, 1);
+      expect(leads[0].id, '2');
+      expect(leads[0].companyName, 'Acme Realty');
+      expect(leads[0].name, 'Jane Doe');
+      expect(leads[0].email, 'jane@example.com');
+      expect(leads[0].phone, '9876543210');
+      expect(leads[0].status, 'Qualified');
+      expect(leads[0].latitude, 13.0827);
+      expect(leads[0].longitude, 80.2707);
+      expect(leads[0].locationAddress, 'Chennai, Tamil Nadu');
+      expect(leads[0].notes, 'Call back Friday');
+      expect(leads[0].customFieldValues['property_type'], 'apt');
+    },
+  );
+
+  testWidgets(
+    'Create Lead calls POST /leads/ with Authorization header and exact payload',
+    (WidgetTester tester) async {
+      String? authHeader;
+      Map<String, dynamic>? sentBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/leads/');
+          authHeader = request.headers['Authorization'];
+          sentBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'id': 2,
+              'client_id': 1,
+              'user_id': 2,
+              'company_name': 'Acme Realty',
+              'name': 'Jane Doe',
+              'customer_email': 'jane@example.com',
+              'phone': '9876543210',
+              'address': '12 MG Road, Chennai',
+              'latitude': '13.0827000',
+              'longitude': '80.2707000',
+              'location_address': 'Chennai, Tamil Nadu',
+              'remarks': 'Call back Friday',
+              'status': 'new',
+              'created_at': '2026-12-19T12:07:48.576308Z',
+              'custom_fields': [
+                {
+                  'field_key': 'property_type',
+                  'field_label': 'Property type',
+                  'field_type': 'select',
+                  'value': 'apt',
+                },
+              ],
+            }),
+            201,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'lead_create_token',
+        refreshToken: 'lead_create_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final created = await repo.createLead(
+        companyName: 'Acme Realty',
+        contactName: 'Jane Doe',
+        email: 'jane@example.com',
+        phone: '9876543210',
+        address: '12 MG Road, Chennai',
+        latitude: 13.0827,
+        longitude: 80.2707,
+        locationAddress: 'Chennai, Tamil Nadu',
+        remarks: 'Call back Friday',
+        customFieldValues: const {'property_type': 'apt'},
+      );
+
+      expect(authHeader, 'Bearer lead_create_token');
+      expect(sentBody, {
+        'company_name': 'Acme Realty',
+        'name': 'Jane Doe',
+        'phone': '9876543210',
+        'customer_email': 'jane@example.com',
+        'address': '12 MG Road, Chennai',
+        'latitude': 13.0827,
+        'longitude': 80.2707,
+        'location_address': 'Chennai, Tamil Nadu',
+        'remarks': 'Call back Friday',
+        'custom_fields': {'property_type': 'apt'},
+      });
+      expect(created.id, '2');
+      expect(created.email, 'jane@example.com');
+      expect(created.customFieldValues['property_type'], 'apt');
+    },
+  );
+
+  testWidgets(
+    'Get Lead calls GET /leads/{id}/ with Authorization header and parses embedded followups',
+    (WidgetTester tester) async {
+      String? authHeader;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/leads/3/');
+          authHeader = request.headers['Authorization'];
+          return http.Response(
+            jsonEncode({
+              'id': 3,
+              'client_id': 1,
+              'user_id': 2,
+              'company_name': 'Visit Test Co',
+              'name': 'Ravi Kumar',
+              'customer_email': 'ravi@visittest.com',
+              'phone': '9876543210',
+              'address': 'Chennai',
+              'latitude': '13.1013860',
+              'longitude': '80.2005340',
+              'remarks': 'Site visit',
+              'status': 'new',
+              'created_at': '2026-12-08T11:30:19.276192Z',
+              'followups': [
+                {
+                  'id': 5,
+                  'lead_id': 3,
+                  'followup_type': 'call',
+                  'subject': 'Postman test call',
+                  'remarks': 'Collection test',
+                  'status': 'pending',
+                  'outcome': '',
+                  'followup_date': '2027-01-15T10:00:00Z',
+                  'next_followup_date': '2027-01-20T10:00:00Z',
+                  'send_parent_emails': true,
+                  'created_by_email': 'developer5win@gmail.com',
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'lead_get_token',
+        refreshToken: 'lead_get_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final lead = await repo.fetchLeadById('3');
+
+      expect(authHeader, 'Bearer lead_get_token');
+      expect(lead, isNotNull);
+      expect(lead!.id, '3');
+      expect(lead.followups.length, 1);
+      expect(lead.followups[0].subject, 'Postman test call');
+      expect(lead.followups[0].followupType, 'call');
+      expect(lead.followups[0].status, 'pending');
+      expect(lead.followups[0].createdByEmail, 'developer5win@gmail.com');
+    },
+  );
+
+  testWidgets(
+    'Update Lead calls PATCH /leads/{id}/ with Authorization header and lowercase status',
+    (WidgetTester tester) async {
+      String? authHeader;
+      Map<String, dynamic>? sentBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'PATCH');
+          expect(request.url.path, '/leads/2/');
+          authHeader = request.headers['Authorization'];
+          sentBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'id': 2,
+              'name': 'Jane Doe',
+              'phone': '9876543210',
+              'status': 'qualified',
+              'created_at': '2026-12-19T12:07:48.576308Z',
+              'custom_fields': [
+                {
+                  'field_key': 'property_type',
+                  'value': 'house',
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'lead_patch_token',
+        refreshToken: 'lead_patch_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final updated = await repo.updateLead(
+        LeadModel(
+          id: '2',
+          name: 'Jane Doe',
+          phone: '9876543210',
+          status: 'Qualified',
+          source: 'Manual',
+          createdAt: DateTime(2026, 12, 19),
+          customFieldValues: const {'property_type': 'house'},
+        ),
+      );
+
+      expect(authHeader, 'Bearer lead_patch_token');
+      expect(sentBody, {
+        'name': 'Jane Doe',
+        'phone': '9876543210',
+        'status': 'qualified',
+        'custom_fields': {'property_type': 'house'},
+      });
+      expect(updated.status, 'Qualified');
+      expect(updated.customFieldValues['property_type'], 'house');
+    },
+  );
+
+  testWidgets(
+    'Delete Lead calls DELETE /leads/{id}/ with Authorization header',
+    (WidgetTester tester) async {
+      final deletedPaths = <String>[];
+      String? authHeader;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'DELETE');
+          authHeader = request.headers['Authorization'];
+          deletedPaths.add(request.url.path);
+          return http.Response('', 204);
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'lead_del_token',
+        refreshToken: 'lead_del_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      await repo.deleteLeads(['2', '3']);
+
+      expect(authHeader, 'Bearer lead_del_token');
+      expect(deletedPaths, ['/leads/2/', '/leads/3/']);
+    },
+  );
+
+  testWidgets(
+    'Scan Business Card calls POST /leads/scan-card/ as multipart/form-data with image field and enforces 5 MB limit',
+    (WidgetTester tester) async {
+      String? authHeader;
+      String? contentType;
+      String? body;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/leads/scan-card/');
+          authHeader = request.headers['Authorization'];
+          contentType = request.headers['content-type'];
+          body = request.body;
+          return http.Response(
+            jsonEncode({
+              'suggested_lead': {
+                'name': 'Jane Doe',
+                'phone': '9876543210',
+                'company_name': 'Acme Realty',
+                'customer_email': 'jane@acme.com',
+              },
+              'confidence': {'name': 0.96},
+              'warnings': ['Glare detected'],
+              'scan_context': {'engine': 'ocr'},
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'scan_token',
+        refreshToken: 'scan_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+
+      // Over 5 MB rejected client-side
+      expect(
+        () => repo.scanBusinessCard(
+          imageBytes: Uint8List(5 * 1024 * 1024 + 1),
+        ),
+        throwsA(isA<ApiException>()),
+      );
+
+      final result = await repo.scanBusinessCard(
+        imageBytes: Uint8List.fromList([137, 80, 78, 71, 13, 10]),
+        filename: 'card.png',
+      );
+
+      expect(authHeader, 'Bearer scan_token');
+      expect(contentType?.toLowerCase(), startsWith('multipart/form-data'));
+      expect(body, contains('name="image"'));
+      expect(body, contains('filename="card.png"'));
+      expect(result.name, 'Jane Doe');
+      expect(result.phone, '9876543210');
+      expect(result.companyName, 'Acme Realty');
+      expect(result.email, 'jane@acme.com');
+      expect(result.warnings, ['Glare detected']);
+    },
+  );
+
+  testWidgets(
+    'My Leads calls GET /leads/my-leads/ with Authorization header and parses embedded followups',
+    (WidgetTester tester) async {
+      String? authHeader;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/leads/my-leads/');
+          authHeader = request.headers['Authorization'];
+          return http.Response(
+            jsonEncode({
+              'count': 1,
+              'next': null,
+              'previous': null,
+              'results': [
+                {
+                  'id': 3,
+                  'company_name': 'Visit Test Co',
+                  'name': 'Ravi Kumar',
+                  'customer_email': 'ravi@visittest.com',
+                  'phone': '9876543210',
+                  'status': 'new',
+                  'created_at': '2026-12-08T11:30:19.276192Z',
+                  'followups': [
+                    {
+                      'id': 5,
+                      'lead_id': 3,
+                      'followup_type': 'call',
+                      'subject': 'Followup call',
+                      'status': 'pending',
+                    },
+                  ],
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'my_leads_token',
+        refreshToken: 'my_leads_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final leads = await repo.fetchMyLeads();
+
+      expect(authHeader, 'Bearer my_leads_token');
+      expect(leads.length, 1);
+      expect(leads[0].id, '3');
+      expect(leads[0].followups.length, 1);
+      expect(leads[0].followups[0].subject, 'Followup call');
+    },
+  );
+
+  testWidgets(
+    'Team Leads calls GET /leads/team-leads/ with Authorization header',
+    (WidgetTester tester) async {
+      String? authHeader;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/leads/team-leads/');
+          authHeader = request.headers['Authorization'];
+          return http.Response(
+            jsonEncode({
+              'count': 1,
+              'next': null,
+              'previous': null,
+              'results': [
+                {
+                  'id': 4,
+                  'company_name': 'Team Co',
+                  'name': 'Priya',
+                  'phone': '9000011111',
+                  'status': 'contacted',
+                  'created_at': '2026-12-20T10:00:00Z',
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'team_leads_token',
+        refreshToken: 'team_leads_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final leads = await repo.fetchTeamLeads();
+
+      expect(authHeader, 'Bearer team_leads_token');
+      expect(leads.length, 1);
+      expect(leads[0].id, '4');
+      expect(leads[0].status, 'Contacted');
+    },
+  );
+
+  testWidgets(
+    'Map Users calls POST /map-parent-children/ with string parent_id and int children_ids',
+    (WidgetTester tester) async {
+      String? authHeader;
+      Map<String, dynamic>? sentBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/map-parent-children/');
+          authHeader = request.headers['Authorization'];
+          sentBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(jsonEncode({'status': 'mapped'}), 200);
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'map_token',
+        refreshToken: 'map_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final mapping = await repo.saveUserMapping(
+        parentUserId: '4',
+        mappedUserIds: const ['5', '6', '7'],
+      );
+
+      expect(authHeader, 'Bearer map_token');
+      expect(sentBody!['parent_id'], isA<String>());
+      expect(sentBody!['parent_id'], '4');
+      expect(sentBody!['children_ids'], [5, 6, 7]);
+      expect(mapping.parentUserId, '4');
+      expect(mapping.mappedUserIds, ['5', '6', '7']);
+    },
+  );
+
+  testWidgets(
+    'Unmap Users calls POST /unmap-parent-children/ with string parent_id and int children_ids',
+    (WidgetTester tester) async {
+      String? authHeader;
+      Map<String, dynamic>? sentBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/unmap-parent-children/');
+          authHeader = request.headers['Authorization'];
+          sentBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(jsonEncode({'status': 'unmapped'}), 200);
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'unmap_token',
+        refreshToken: 'unmap_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      await repo.unmapUserMapping(
+        parentUserId: '4',
+        childUserIds: const ['5', '6', '7'],
+      );
+
+      expect(authHeader, 'Bearer unmap_token');
+      expect(sentBody!['parent_id'], isA<String>());
+      expect(sentBody!['parent_id'], '4');
+      expect(sentBody!['children_ids'], [5, 6, 7]);
+    },
+  );
+
+  testWidgets(
+    'List Parent Mappings calls GET /list-mappings/{parentId}/ with Authorization header',
+    (WidgetTester tester) async {
+      String? authHeader;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/list-mappings/4/');
+          authHeader = request.headers['Authorization'];
+          return http.Response(
+            jsonEncode({
+              'parent': 4,
+              'children': [
+                {
+                  'mapping_id': 1,
+                  'child_id': 5,
+                  'child_name': 'vijayakumar',
+                  'start_date': '2026-12-21T09:29:40.393379Z',
+                  'end_date': null,
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'list_map_token',
+        refreshToken: 'list_map_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final mapping = await repo.fetchParentMapping('4');
+
+      expect(authHeader, 'Bearer list_map_token');
+      expect(mapping, isNotNull);
+      expect(mapping!.parentUserId, '4');
+      expect(mapping.mappedUserIds, ['5']);
+      expect(mapping.children.length, 1);
+      expect(mapping.children[0].childName, 'vijayakumar');
+    },
+  );
+
+  testWidgets(
+    'List All Mappings calls GET /list-all-mappings/ handling array and single-object responses',
+    (WidgetTester tester) async {
+      var call = 0;
+      String? authHeader;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/list-all-mappings/');
+          authHeader = request.headers['Authorization'];
+          call++;
+          if (call == 1) {
+            return http.Response(
+              jsonEncode([
+                {
+                  'parent': 4,
+                  'children': [
+                    {'mapping_id': 1, 'child_id': 5, 'child_name': 'vijay'},
+                  ],
+                },
+              ]),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'parent': 4,
+              'children': [
+                {'mapping_id': 1, 'child_id': 5, 'child_name': 'vijay'},
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'all_map_token',
+        refreshToken: 'all_map_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final fromArray = await repo.fetchUserMappings();
+      final fromObject = await repo.fetchUserMappings();
+
+      expect(authHeader, 'Bearer all_map_token');
+      expect(fromArray.length, 1);
+      expect(fromArray[0].parentUserId, '4');
+      expect(fromObject.length, 1);
+      expect(fromObject[0].mappedUserIds, ['5']);
+    },
+  );
+
+  testWidgets(
+    'Add Followup calls POST /lead-followups/ with string latitude/longitude and Authorization header',
+    (WidgetTester tester) async {
+      String? authHeader;
+      Map<String, dynamic>? sentBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/lead-followups/');
+          authHeader = request.headers['Authorization'];
+          sentBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(jsonEncode({'id': 10, ...sentBody!}), 201);
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'fu_post_token',
+        refreshToken: 'fu_post_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      await repo.scheduleLeadFollowUp(
+        lead: LeadModel(
+          id: '3',
+          name: 'Ravi',
+          phone: '9876543210',
+          status: 'New',
+          source: 'Manual',
+          createdAt: DateTime(2026, 12, 8),
+        ),
+        followupType: 'call',
+        subject: 'Postman test call',
+        followUpNotes: 'Collection test',
+        status: 'pending',
+        followupDate: DateTime.utc(2027, 1, 15, 10),
+        nextFollowUpAt: DateTime.utc(2027, 1, 20, 10),
+        latitude: '13.101456',
+        longitude: '80.200531',
+        locationAddress: 'Near Chennai office',
+        sendParentEmails: true,
+      );
+
+      expect(authHeader, 'Bearer fu_post_token');
+      expect(sentBody!['lead_id'], '3');
+      expect(sentBody!['followup_type'], 'call');
+      expect(sentBody!['subject'], 'Postman test call');
+      expect(sentBody!['remarks'], 'Collection test');
+      expect(sentBody!['status'], 'pending');
+      expect(sentBody!['latitude'], isA<String>());
+      expect(sentBody!['latitude'], '13.101456');
+      expect(sentBody!['longitude'], isA<String>());
+      expect(sentBody!['longitude'], '80.200531');
+      expect(sentBody!['location_address'], 'Near Chennai office');
+      expect(sentBody!['send_parent_emails'], isTrue);
+    },
+  );
+
+  testWidgets(
+    'List Followups calls GET /lead-followups?lead={leadId} with Authorization header',
+    (WidgetTester tester) async {
+      String? authHeader;
+      String? requestedUri;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          authHeader = request.headers['Authorization'];
+          requestedUri = request.url.toString();
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 5,
+                'lead_id': 3,
+                'followup_type': 'call',
+                'subject': 'Postman test call',
+                'remarks': 'Collection test',
+                'status': 'pending',
+                'followup_date': '2027-01-15T10:00:00Z',
+                'created_by_email': 'developer5win@gmail.com',
+              },
+            ]),
+            200,
+          );
+        }),
+      );
+      apiClient.setTokens(
+        accessToken: 'fu_list_token',
+        refreshToken: 'fu_list_refresh',
+      );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final items = await repo.fetchLeadFollowUps('3');
+
+      expect(authHeader, 'Bearer fu_list_token');
+      expect(
+        requestedUri,
+        'https://crm.freightengage.com/lead-followups?lead=3',
+      );
+      expect(items.length, 1);
+      expect(items[0].id, '5');
+      expect(items[0].subject, 'Postman test call');
+      expect(items[0].status, 'pending');
     },
   );
 }

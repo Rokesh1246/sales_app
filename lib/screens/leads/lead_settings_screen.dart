@@ -24,6 +24,10 @@ class _LeadSettingsScreenState extends State<LeadSettingsScreen> {
     _searchCtrl = TextEditingController(
       text: context.read<LeadProvider>().formFieldSearchQuery,
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<LeadProvider>().loadCustomFields();
+    });
   }
 
   @override
@@ -301,6 +305,44 @@ class _FormFieldsSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
+        if (provider.customFieldsError != null &&
+            provider.customFieldsError!.isNotEmpty) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.danger.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AppColors.danger.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  size: 18,
+                  color: AppColors.danger,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    provider.customFieldsError!,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.danger,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => provider.loadCustomFields(),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Container(
           decoration: BoxDecoration(
             color: AppColors.surface,
@@ -662,9 +704,11 @@ class _FormFieldDialogState extends State<_FormFieldDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;
   late final TextEditingController _groupCtrl;
+  late final TextEditingController _optionsCtrl;
   LeadFieldAnswerType? _answerType;
   late bool _isRequired;
   late bool _showOnLeadForm;
+  String? _dialogError;
 
   bool get _isEdit => widget.field != null;
 
@@ -674,6 +718,9 @@ class _FormFieldDialogState extends State<_FormFieldDialog> {
     final existing = widget.field;
     _nameCtrl = TextEditingController(text: existing?.name ?? '');
     _groupCtrl = TextEditingController(text: existing?.groupName ?? '');
+    _optionsCtrl = TextEditingController(
+      text: existing?.options.map((o) => o.label).join(', ') ?? '',
+    );
     _answerType = existing?.answerType;
     _isRequired = existing?.isRequired ?? false;
     _showOnLeadForm = existing?.showOnLeadForm ?? true;
@@ -683,16 +730,37 @@ class _FormFieldDialogState extends State<_FormFieldDialog> {
   void dispose() {
     _nameCtrl.dispose();
     _groupCtrl.dispose();
+    _optionsCtrl.dispose();
     super.dispose();
+  }
+
+  List<CustomFieldOption> _parseOptions() {
+    if (_answerType != LeadFieldAnswerType.select) return const [];
+    return _optionsCtrl.text
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .map((label) {
+      final value = label
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+          .replaceAll(RegExp(r'^_+|_+$'), '');
+      return CustomFieldOption(
+        label: label,
+        value: value.isEmpty ? label.toLowerCase() : value,
+      );
+    }).toList();
   }
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _dialogError = null);
     final provider = context.read<LeadProvider>();
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
 
     final cleanGroup = _groupCtrl.text.trim();
+    final options = _parseOptions();
     final bool ok;
     if (_isEdit) {
       ok = await provider.updateFormField(
@@ -703,6 +771,7 @@ class _FormFieldDialogState extends State<_FormFieldDialog> {
           answerType: _answerType!,
           isRequired: _isRequired,
           showOnLeadForm: _showOnLeadForm,
+          options: options,
         ),
       );
     } else {
@@ -712,6 +781,8 @@ class _FormFieldDialogState extends State<_FormFieldDialog> {
         answerType: _answerType!,
         isRequired: _isRequired,
         showOnLeadForm: _showOnLeadForm,
+        sortOrder: (provider.formFields.length + 1) * 10,
+        options: options,
       );
     }
 
@@ -724,6 +795,11 @@ class _FormFieldDialogState extends State<_FormFieldDialog> {
             _isEdit ? 'Field updated' : 'Field created and added to lead form',
           ),
         ),
+      );
+    } else {
+      setState(
+        () => _dialogError =
+            provider.customFieldsError ?? 'Failed to save custom field',
       );
     }
   }
@@ -831,6 +907,23 @@ class _FormFieldDialogState extends State<_FormFieldDialog> {
                     validator: (val) =>
                         val == null ? 'Please choose an answer type' : null,
                   ),
+                  if (_answerType == LeadFieldAnswerType.select) ...[
+                    const SizedBox(height: 14),
+                    const _DialogLabel('Dropdown options', isRequired: true),
+                    TextFormField(
+                      controller: _optionsCtrl,
+                      decoration: _inputDecoration('e.g. Apartment, House'),
+                      validator: (v) {
+                        if (_answerType != LeadFieldAnswerType.select) {
+                          return null;
+                        }
+                        if (_parseOptions().isEmpty) {
+                          return 'Enter at least one comma-separated option';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   const Text(
                     'Must be filled when creating a lead',
@@ -862,6 +955,17 @@ class _FormFieldDialogState extends State<_FormFieldDialog> {
                     onChanged: (v) => setState(() => _showOnLeadForm = v),
                   ),
                   const SizedBox(height: 16),
+                  if (_dialogError != null && _dialogError!.isNotEmpty) ...[
+                    Text(
+                      _dialogError!,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.danger,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [

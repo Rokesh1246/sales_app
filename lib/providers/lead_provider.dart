@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../core/utils/app_logger.dart';
 import '../models/followup_model.dart';
 import '../models/lead_form_field_model.dart';
 import '../models/lead_model.dart';
+import '../services/api_client.dart';
 import '../services/sales_repository.dart';
 
 /// Manages Leads CRUD, search, multi-select delete, follow-ups, and Lead Settings.
@@ -12,6 +16,8 @@ class LeadProvider extends ChangeNotifier {
   final SalesRepository _repository;
 
   List<LeadModel> _leads = const [];
+  List<LeadModel> _myLeads = const [];
+  List<LeadModel> _teamLeads = const [];
   List<FollowUpModel> _followUps = const [];
   List<LeadFormFieldModel> _formFields = const [];
   final Set<String> _selectedIds = <String>{};
@@ -41,8 +47,15 @@ class LeadProvider extends ChangeNotifier {
   ];
   bool _isLoading = false;
   bool _isSaving = false;
+  String? _customFieldsError;
+  String? _leadsError;
+
+  String? get customFieldsError => _customFieldsError;
+  String? get leadsError => _leadsError;
 
   List<LeadModel> get leads => List.unmodifiable(_leads);
+  List<LeadModel> get myLeads => List.unmodifiable(_myLeads);
+  List<LeadModel> get teamLeads => List.unmodifiable(_teamLeads);
   List<FollowUpModel> get followUps => List.unmodifiable(_followUps);
   List<LeadFormFieldModel> get formFields => List.unmodifiable(_formFields);
   List<LeadFormFieldModel> get activeFormFields =>
@@ -224,18 +237,13 @@ class LeadProvider extends ChangeNotifier {
     return list.every((item) => _selectedIds.contains(item.id));
   }
 
-  Future<void> loadLeadsData() async {
+  Future<void> loadLeadsData({String? statusFilter}) async {
     _isLoading = true;
     notifyListeners();
     try {
-      final results = await Future.wait([
-        _repository.fetchLeads(),
-        _repository.fetchFollowUps(),
-        _repository.fetchLeadFormFields(),
-      ]);
-      _leads = results[0] as List<LeadModel>;
-      _followUps = results[1] as List<FollowUpModel>;
-      _formFields = results[2] as List<LeadFormFieldModel>;
+      await _refreshLeadsSafe(status: statusFilter);
+      _followUps = await _repository.fetchFollowUps();
+      await _refreshFormFieldsSafe();
       _selectedIds.removeWhere(
         (id) => !_leads.any((lead) => lead.id == id),
       );
@@ -245,9 +253,115 @@ class LeadProvider extends ChangeNotifier {
     }
   }
 
+  Future<bool> loadMyLeads() async {
+    _isLoading = true;
+    _leadsError = null;
+    notifyListeners();
+    try {
+      _myLeads = await _repository.fetchMyLeads();
+      return true;
+    } on ApiException catch (e) {
+      _leadsError = e.message;
+      AppLogger.w('LeadProvider.loadMyLeads ApiException: ${e.message}');
+      return false;
+    } catch (e, st) {
+      _leadsError = 'Failed to load my leads: $e';
+      AppLogger.e('LeadProvider.loadMyLeads failed', e, st);
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> loadTeamLeads() async {
+    _isLoading = true;
+    _leadsError = null;
+    notifyListeners();
+    try {
+      _teamLeads = await _repository.fetchTeamLeads();
+      return true;
+    } on ApiException catch (e) {
+      _leadsError = e.message;
+      AppLogger.w('LeadProvider.loadTeamLeads ApiException: ${e.message}');
+      return false;
+    } catch (e, st) {
+      _leadsError = 'Failed to load team leads: $e';
+      AppLogger.e('LeadProvider.loadTeamLeads failed', e, st);
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _refreshLeadsSafe({String? status}) async {
+    try {
+      _leads = await _repository.fetchLeads(status: status);
+      _leadsError = null;
+    } on ApiException catch (e) {
+      _leadsError = e.message;
+      AppLogger.w('LeadProvider._refreshLeadsSafe: ${e.message}');
+    } catch (e, st) {
+      _leadsError = 'Failed to load leads: $e';
+      AppLogger.e('LeadProvider._refreshLeadsSafe failed', e, st);
+    }
+  }
+
+  Future<bool> loadCustomFields() async {
+    _isLoading = true;
+    _customFieldsError = null;
+    notifyListeners();
+    try {
+      _formFields = await _repository.fetchLeadFormFields();
+      return true;
+    } on ApiException catch (e) {
+      _customFieldsError = e.message;
+      AppLogger.w('LeadProvider.loadCustomFields ApiException: ${e.message}');
+      return false;
+    } catch (e, st) {
+      _customFieldsError = 'Failed to load custom fields: $e';
+      AppLogger.e('LeadProvider.loadCustomFields failed', e, st);
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _refreshFormFieldsSafe() async {
+    try {
+      _formFields = await _repository.fetchLeadFormFields();
+      _customFieldsError = null;
+    } on ApiException catch (e) {
+      _customFieldsError = e.message;
+      AppLogger.w('LeadProvider._refreshFormFieldsSafe: ${e.message}');
+    } catch (e, st) {
+      _customFieldsError = 'Failed to load custom fields: $e';
+      AppLogger.e('LeadProvider._refreshFormFieldsSafe failed', e, st);
+    }
+  }
+
   void setFormFieldSearchQuery(String query) {
     _formFieldSearchQuery = query;
     notifyListeners();
+  }
+
+  Future<LeadFormFieldModel?> fetchFormFieldById(String id) async {
+    _customFieldsError = null;
+    try {
+      return await _repository.fetchLeadFormFieldById(id);
+    } on ApiException catch (e) {
+      _customFieldsError = e.message;
+      AppLogger.w('LeadProvider.fetchFormFieldById ApiException: ${e.message}');
+      notifyListeners();
+      return null;
+    } catch (e, st) {
+      _customFieldsError = 'Failed to fetch field: $e';
+      AppLogger.e('LeadProvider.fetchFormFieldById failed', e, st);
+      notifyListeners();
+      return null;
+    }
   }
 
   Future<bool> addFormField({
@@ -256,8 +370,13 @@ class LeadProvider extends ChangeNotifier {
     required LeadFieldAnswerType answerType,
     required bool isRequired,
     required bool showOnLeadForm,
+    String? fieldKey,
+    int sortOrder = 10,
+    List<CustomFieldOption> options = const [],
+    int? clientId,
   }) async {
     _isSaving = true;
+    _customFieldsError = null;
     notifyListeners();
     try {
       await _repository.createLeadFormField(
@@ -266,9 +385,21 @@ class LeadProvider extends ChangeNotifier {
         answerType: answerType,
         isRequired: isRequired,
         showOnLeadForm: showOnLeadForm,
+        fieldKey: fieldKey,
+        sortOrder: sortOrder,
+        options: options,
+        clientId: clientId,
       );
       _formFields = await _repository.fetchLeadFormFields();
       return true;
+    } on ApiException catch (e) {
+      _customFieldsError = e.message;
+      AppLogger.w('LeadProvider.addFormField ApiException: ${e.message}');
+      return false;
+    } catch (e, st) {
+      _customFieldsError = 'Failed to create field: $e';
+      AppLogger.e('LeadProvider.addFormField failed', e, st);
+      return false;
     } finally {
       _isSaving = false;
       notifyListeners();
@@ -277,11 +408,20 @@ class LeadProvider extends ChangeNotifier {
 
   Future<bool> updateFormField(LeadFormFieldModel updated) async {
     _isSaving = true;
+    _customFieldsError = null;
     notifyListeners();
     try {
       await _repository.updateLeadFormField(updated);
       _formFields = await _repository.fetchLeadFormFields();
       return true;
+    } on ApiException catch (e) {
+      _customFieldsError = e.message;
+      AppLogger.w('LeadProvider.updateFormField ApiException: ${e.message}');
+      return false;
+    } catch (e, st) {
+      _customFieldsError = 'Failed to update field: $e';
+      AppLogger.e('LeadProvider.updateFormField failed', e, st);
+      return false;
     } finally {
       _isSaving = false;
       notifyListeners();
@@ -290,18 +430,52 @@ class LeadProvider extends ChangeNotifier {
 
   Future<bool> toggleFormFieldActive(
     LeadFormFieldModel field,
-    bool showOnLeadForm,
-  ) async {
-    return updateFormField(field.copyWith(showOnLeadForm: showOnLeadForm));
+    bool showOnLeadForm, {
+    bool isArchived = false,
+  }) async {
+    _isSaving = true;
+    _customFieldsError = null;
+    notifyListeners();
+    try {
+      await _repository.updateLeadFormFieldStatus(
+        field: field,
+        isActive: showOnLeadForm,
+        isArchived: isArchived,
+      );
+      _formFields = await _repository.fetchLeadFormFields();
+      return true;
+    } on ApiException catch (e) {
+      _customFieldsError = e.message;
+      AppLogger.w(
+        'LeadProvider.toggleFormFieldActive ApiException: ${e.message}',
+      );
+      return false;
+    } catch (e, st) {
+      _customFieldsError = 'Failed to update field status: $e';
+      AppLogger.e('LeadProvider.toggleFormFieldActive failed', e, st);
+      return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
   }
 
   Future<bool> deleteFormField(String id) async {
     _isSaving = true;
+    _customFieldsError = null;
     notifyListeners();
     try {
       await _repository.deleteLeadFormField(id);
       _formFields = await _repository.fetchLeadFormFields();
       return true;
+    } on ApiException catch (e) {
+      _customFieldsError = e.message;
+      AppLogger.w('LeadProvider.deleteFormField ApiException: ${e.message}');
+      return false;
+    } catch (e, st) {
+      _customFieldsError = 'Failed to delete field: $e';
+      AppLogger.e('LeadProvider.deleteFormField failed', e, st);
+      return false;
     } finally {
       _isSaving = false;
       notifyListeners();
@@ -337,6 +511,103 @@ class LeadProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<CardScanResult?> scanBusinessCard({
+    required Uint8List imageBytes,
+    String filename = 'business_card.jpg',
+  }) async {
+    _leadsError = null;
+    try {
+      return await _repository.scanBusinessCard(
+        imageBytes: imageBytes,
+        filename: filename,
+      );
+    } on ApiException catch (e) {
+      _leadsError = e.message;
+      AppLogger.w('LeadProvider.scanBusinessCard ApiException: ${e.message}');
+      notifyListeners();
+      return null;
+    } catch (e, st) {
+      _leadsError = 'Failed to scan card: $e';
+      AppLogger.e('LeadProvider.scanBusinessCard failed', e, st);
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<List<LeadFollowUpEntry>> loadLeadFollowUps(String leadId) async {
+    _leadsError = null;
+    try {
+      final items = await _repository.fetchLeadFollowUps(leadId);
+      final idx = _leads.indexWhere((l) => l.id == leadId);
+      if (idx != -1) {
+        final next = List<LeadModel>.from(_leads);
+        next[idx] = next[idx].copyWith(
+          followups: List<LeadFollowUpEntry>.unmodifiable(items),
+        );
+        _leads = next;
+        notifyListeners();
+      }
+      return items;
+    } on ApiException catch (e) {
+      _leadsError = e.message;
+      AppLogger.w('LeadProvider.loadLeadFollowUps ApiException: ${e.message}');
+      notifyListeners();
+      return const [];
+    } catch (e, st) {
+      _leadsError = 'Failed to load follow-ups: $e';
+      AppLogger.e('LeadProvider.loadLeadFollowUps failed', e, st);
+      notifyListeners();
+      return const [];
+    }
+  }
+
+  Future<LeadModel?> fetchLeadById(String id) async {
+    _leadsError = null;
+    try {
+      final detail = await _repository.fetchLeadById(id);
+      if (detail != null) {
+        final idx = _leads.indexWhere((l) => l.id == detail.id);
+        final next = List<LeadModel>.from(_leads);
+        if (idx != -1) {
+          next[idx] = detail;
+        } else {
+          next.add(detail);
+        }
+        _leads = next;
+        notifyListeners();
+      }
+      return detail;
+    } on ApiException catch (e) {
+      _leadsError = e.message;
+      AppLogger.w('LeadProvider.fetchLeadById ApiException: ${e.message}');
+      notifyListeners();
+      return null;
+    } catch (e, st) {
+      _leadsError = 'Failed to load lead details: $e';
+      AppLogger.e('LeadProvider.fetchLeadById failed', e, st);
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Map<String, String> _mapCustomFieldKeysForApi(Map<String, String> values) {
+    if (values.isEmpty) return const {};
+    final mapped = <String, String>{};
+    for (final entry in values.entries) {
+      String apiKey = entry.key;
+      for (final field in _formFields) {
+        if (field.id == entry.key &&
+            field.fieldKey != null &&
+            field.fieldKey!.trim().isNotEmpty) {
+          apiKey = field.fieldKey!.trim();
+          break;
+        }
+      }
+      mapped[apiKey] = entry.value;
+    }
+    return mapped;
+  }
+
   Future<bool> addLead({
     required String companyName,
     required String contactName,
@@ -350,8 +621,13 @@ class LeadProvider extends ChangeNotifier {
     String status = 'New',
     String assignedTo = 'Win Web',
     Map<String, String> customFieldValues = const {},
+    double? latitude,
+    double? longitude,
+    String? locationAddress,
+    int? clientId,
   }) async {
     _isSaving = true;
+    _leadsError = null;
     notifyListeners();
     try {
       await _repository.createLead(
@@ -366,11 +642,23 @@ class LeadProvider extends ChangeNotifier {
         followUpNotes: followUpNotes,
         status: status,
         assignedTo: assignedTo,
-        customFieldValues: customFieldValues,
+        customFieldValues: _mapCustomFieldKeysForApi(customFieldValues),
+        latitude: latitude,
+        longitude: longitude,
+        locationAddress: locationAddress,
+        clientId: clientId,
       );
       _leads = await _repository.fetchLeads();
       _followUps = await _repository.fetchFollowUps();
       return true;
+    } on ApiException catch (e) {
+      _leadsError = e.message;
+      AppLogger.w('LeadProvider.addLead ApiException: ${e.message}');
+      return false;
+    } catch (e, st) {
+      _leadsError = 'Failed to create lead: $e';
+      AppLogger.e('LeadProvider.addLead failed', e, st);
+      return false;
     } finally {
       _isSaving = false;
       notifyListeners();
@@ -379,12 +667,24 @@ class LeadProvider extends ChangeNotifier {
 
   Future<bool> updateLead(LeadModel updated) async {
     _isSaving = true;
+    _leadsError = null;
     notifyListeners();
     try {
-      await _repository.updateLead(updated);
+      final apiReady = updated.copyWith(
+        customFieldValues: _mapCustomFieldKeysForApi(updated.customFieldValues),
+      );
+      await _repository.updateLead(apiReady);
       _leads = await _repository.fetchLeads();
       _followUps = await _repository.fetchFollowUps();
       return true;
+    } on ApiException catch (e) {
+      _leadsError = e.message;
+      AppLogger.w('LeadProvider.updateLead ApiException: ${e.message}');
+      return false;
+    } catch (e, st) {
+      _leadsError = 'Failed to update lead: $e';
+      AppLogger.e('LeadProvider.updateLead failed', e, st);
+      return false;
     } finally {
       _isSaving = false;
       notifyListeners();

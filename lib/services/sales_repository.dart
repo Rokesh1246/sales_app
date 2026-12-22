@@ -19,6 +19,7 @@ class SalesRepository {
 
   String? get accessToken => apiClient.accessToken;
   String? get refreshToken => apiClient.refreshToken;
+  bool get hasTokens => apiClient.hasTokens;
   Map<String, String> get authHeaders => apiClient.buildHeaders();
 
   Future<AuthTokens> loginWithJwt({
@@ -26,6 +27,89 @@ class SalesRepository {
     required String password,
   }) {
     return apiClient.login(email: email, password: password);
+  }
+
+  Future<Map<String, dynamic>> registerUser({
+    required String email,
+    required String password,
+    required String phone,
+    required String firstName,
+    required String lastName,
+  }) {
+    return apiClient.registerUser(
+      email: email,
+      password: password,
+      phone: phone,
+      firstName: firstName,
+      lastName: lastName,
+    );
+  }
+
+  Future<String?> requestPasswordReset({required String email}) {
+    return apiClient.requestPasswordReset(email: email);
+  }
+
+  Future<String?> confirmPasswordReset({
+    required String uid,
+    required String token,
+    required String newPassword,
+    required String reNewPassword,
+  }) {
+    return apiClient.confirmPasswordReset(
+      uid: uid,
+      token: token,
+      newPassword: newPassword,
+      reNewPassword: reNewPassword,
+    );
+  }
+
+  Future<EmailCheckStatus> checkEmailStatus({required String email}) {
+    return apiClient.checkEmailStatus(email: email);
+  }
+
+  Future<String?> sendEmailOtp({required String email}) {
+    return apiClient.sendEmailOtp(email: email);
+  }
+
+  Future<String?> verifyEmailOtp({
+    required String email,
+    required String otp,
+  }) {
+    return apiClient.verifyEmailOtp(email: email, otp: otp);
+  }
+
+  Future<String?> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String reNewPassword,
+  }) {
+    return apiClient.changePassword(
+      currentPassword: currentPassword,
+      newPassword: newPassword,
+      reNewPassword: reNewPassword,
+    );
+  }
+
+  Future<UserProfile> fetchCurrentUser() async {
+    final json = await apiClient.fetchCurrentUser();
+    return UserProfile.fromJson(json);
+  }
+
+  Future<UserProfile> updateCurrentUserProfile({
+    String? firstName,
+    String? lastName,
+    String? phone,
+    Uint8List? profilePictureBytes,
+    String profilePictureFilename = 'profile_picture.jpg',
+  }) async {
+    final json = await apiClient.updateCurrentUserProfile(
+      firstName: firstName,
+      lastName: lastName,
+      phone: phone,
+      profilePictureBytes: profilePictureBytes,
+      profilePictureFilename: profilePictureFilename,
+    );
+    return UserProfile.fromJson(json);
   }
 
   void clearAuthTokens() => apiClient.clearTokens();
@@ -113,7 +197,23 @@ class SalesRepository {
   final List<UserMappingModel> _mappingsStore = [];
 
   Future<List<UserMappingModel>> fetchUserMappings() async {
+    if (apiClient.hasTokens) {
+      final items = await apiClient.fetchAllMappings();
+      return items.map(UserMappingModel.fromApiJson).toList();
+    }
     return List<UserMappingModel>.unmodifiable(_mappingsStore);
+  }
+
+  Future<UserMappingModel?> fetchParentMapping(String parentId) async {
+    if (apiClient.hasTokens) {
+      final json = await apiClient.fetchParentMappings(parentId);
+      if (json.isEmpty) return null;
+      return UserMappingModel.fromApiJson(json);
+    }
+    for (final m in _mappingsStore) {
+      if (m.parentUserId == parentId) return m;
+    }
+    return null;
   }
 
   Future<UserMappingModel> saveUserMapping({
@@ -125,6 +225,16 @@ class SalesRepository {
         .where((id) => id != parentUserId)
         .toSet()
         .toList();
+    if (apiClient.hasTokens) {
+      final childInts = cleanedIds
+          .map((id) => int.tryParse(id.trim()))
+          .whereType<int>()
+          .toList();
+      await apiClient.mapParentChildren(
+        parentId: parentUserId,
+        childrenIds: childInts,
+      );
+    }
     final existingIdx = _mappingsStore.indexWhere(
       (m) => m.parentUserId == parentUserId,
     );
@@ -148,6 +258,36 @@ class SalesRepository {
     );
     _mappingsStore.insert(0, created);
     return created;
+  }
+
+  Future<void> unmapUserMapping({
+    required String parentUserId,
+    required List<String> childUserIds,
+  }) async {
+    if (apiClient.hasTokens) {
+      final childInts = childUserIds
+          .map((id) => int.tryParse(id.trim()))
+          .whereType<int>()
+          .toList();
+      await apiClient.unmapParentChildren(
+        parentId: parentUserId,
+        childrenIds: childInts,
+      );
+    }
+    final removeSet = childUserIds.toSet();
+    final idx = _mappingsStore.indexWhere(
+      (m) => m.parentUserId == parentUserId,
+    );
+    if (idx != -1) {
+      final remaining = _mappingsStore[idx]
+          .mappedUserIds
+          .where((id) => !removeSet.contains(id))
+          .toList();
+      _mappingsStore[idx] = _mappingsStore[idx].copyWith(
+        mappedUserIds: List<String>.unmodifiable(remaining),
+        updatedAt: DateTime.now(),
+      );
+    }
   }
 
   Future<void> deleteUserMapping(String id) async {
@@ -311,8 +451,39 @@ class SalesRepository {
     return _leadsStore!;
   }
 
-  Future<List<LeadModel>> fetchLeads() async {
+  Future<List<LeadModel>> fetchLeads({String? status}) async {
+    if (apiClient.hasTokens) {
+      final items = await apiClient.fetchLeads(status: status);
+      return items.map(LeadModel.fromJson).toList();
+    }
     return List<LeadModel>.unmodifiable(_ensureLeadsStore());
+  }
+
+  Future<List<LeadModel>> fetchMyLeads() async {
+    if (apiClient.hasTokens) {
+      final items = await apiClient.fetchMyLeads();
+      return items.map(LeadModel.fromJson).toList();
+    }
+    return List<LeadModel>.unmodifiable(_ensureLeadsStore());
+  }
+
+  Future<List<LeadModel>> fetchTeamLeads() async {
+    if (apiClient.hasTokens) {
+      final items = await apiClient.fetchTeamLeads();
+      return items.map(LeadModel.fromJson).toList();
+    }
+    return List<LeadModel>.unmodifiable(_ensureLeadsStore());
+  }
+
+  Future<LeadModel?> fetchLeadById(String id) async {
+    if (apiClient.hasTokens) {
+      final json = await apiClient.fetchLead(id);
+      return LeadModel.fromJson(json);
+    }
+    for (final lead in _ensureLeadsStore()) {
+      if (lead.id == id) return lead;
+    }
+    return null;
   }
 
   Future<LeadModel> createLead({
@@ -329,8 +500,11 @@ class SalesRepository {
     String source = 'Manual',
     String assignedTo = 'Win Web',
     Map<String, String> customFieldValues = const {},
+    double? latitude,
+    double? longitude,
+    String? locationAddress,
+    int? clientId,
   }) async {
-    final store = _ensureLeadsStore();
     final cleanedCustomFields = <String, String>{};
     for (final entry in customFieldValues.entries) {
       final trimmed = entry.value.trim();
@@ -338,6 +512,24 @@ class SalesRepository {
         cleanedCustomFields[entry.key] = trimmed;
       }
     }
+    if (apiClient.hasTokens) {
+      final json = await apiClient.createLead(
+        companyName: companyName,
+        name: contactName,
+        phone: phone,
+        customerEmail: email,
+        address: address,
+        latitude: latitude,
+        longitude: longitude,
+        locationAddress: locationAddress,
+        remarks: remarks,
+        customFields: cleanedCustomFields,
+        clientId: clientId,
+      );
+      return LeadModel.fromJson(json);
+    }
+
+    final store = _ensureLeadsStore();
     final created = LeadModel(
       id: 'ld_${DateTime.now().microsecondsSinceEpoch}',
       companyName: companyName.trim(),
@@ -355,6 +547,10 @@ class SalesRepository {
       assignedTo: assignedTo,
       createdAt: DateTime.now(),
       customFieldValues: Map<String, String>.unmodifiable(cleanedCustomFields),
+      latitude: latitude,
+      longitude: longitude,
+      locationAddress: locationAddress,
+      clientId: clientId,
     );
     store.insert(0, created);
     if (nextFollowUpAt != null) {
@@ -380,6 +576,30 @@ class SalesRepository {
   }
 
   Future<LeadModel> updateLead(LeadModel lead) async {
+    if (apiClient.hasTokens) {
+      final payload = <String, dynamic>{
+        'name': lead.name.trim(),
+        'phone': lead.phone.trim(),
+        'status': lead.status.trim().toLowerCase(),
+        if (lead.companyName != null && lead.companyName!.trim().isNotEmpty)
+          'company_name': lead.companyName!.trim(),
+        if (lead.email != null && lead.email!.trim().isNotEmpty)
+          'customer_email': lead.email!.trim(),
+        if (lead.address != null && lead.address!.trim().isNotEmpty)
+          'address': lead.address!.trim(),
+        if (lead.latitude != null) 'latitude': lead.latitude,
+        if (lead.longitude != null) 'longitude': lead.longitude,
+        if (lead.locationAddress != null &&
+            lead.locationAddress!.trim().isNotEmpty)
+          'location_address': lead.locationAddress!.trim(),
+        if (lead.notes != null && lead.notes!.trim().isNotEmpty)
+          'remarks': lead.notes!.trim(),
+        if (lead.customFieldValues.isNotEmpty)
+          'custom_fields': lead.customFieldValues,
+      };
+      final json = await apiClient.updateLead(lead.id, fields: payload);
+      return json.isEmpty ? lead : LeadModel.fromJson(json);
+    }
     final store = _ensureLeadsStore();
     final index = store.indexWhere((e) => e.id == lead.id);
     if (index != -1) {
@@ -395,15 +615,43 @@ class SalesRepository {
     String? status,
     String employeeName = 'Win Web',
     bool isReschedule = false,
+    String followupType = 'call',
+    String? subject,
+    String outcome = '',
+    DateTime? followupDate,
+    String? latitude,
+    String? longitude,
+    String? locationAddress,
+    bool sendParentEmails = true,
   }) async {
     final cleanNotes =
         followUpNotes?.trim().isEmpty ?? true ? null : followUpNotes!.trim();
+    if (apiClient.hasTokens) {
+      await apiClient.createLeadFollowUp(
+        leadId: lead.id,
+        followupType: followupType,
+        subject: (subject != null && subject.trim().isNotEmpty)
+            ? subject.trim()
+            : (isReschedule ? 'Rescheduled follow-up' : 'Follow-up call'),
+        remarks: cleanNotes ?? '',
+        status: (status ?? 'pending').toLowerCase(),
+        outcome: outcome,
+        followupDate: followupDate ?? nextFollowUpAt,
+        nextFollowupDate: nextFollowUpAt,
+        latitude: latitude ?? lead.latitude?.toString(),
+        longitude: longitude ?? lead.longitude?.toString(),
+        locationAddress: locationAddress ?? lead.locationAddress,
+        sendParentEmails: sendParentEmails,
+      );
+    }
     final updated = lead.copyWith(
       nextFollowUpAt: nextFollowUpAt,
       followUpNotes: cleanNotes,
       status: status ?? lead.status,
     );
-    await updateLead(updated);
+    if (!apiClient.hasTokens) {
+      await updateLead(updated);
+    }
 
     _ensureFollowUpsStore().insert(
       0,
@@ -425,7 +673,23 @@ class SalesRepository {
     return updated;
   }
 
+  Future<CardScanResult> scanBusinessCard({
+    required Uint8List imageBytes,
+    String filename = 'business_card.jpg',
+  }) {
+    return apiClient.scanBusinessCard(
+      imageBytes: imageBytes,
+      filename: filename,
+    );
+  }
+
   Future<void> deleteLeads(List<String> ids) async {
+    if (apiClient.hasTokens) {
+      for (final id in ids) {
+        await apiClient.deleteLead(id);
+      }
+      return;
+    }
     final store = _ensureLeadsStore();
     final idSet = ids.toSet();
     store.removeWhere((e) => idSet.contains(e.id));
@@ -434,7 +698,38 @@ class SalesRepository {
   final List<LeadFormFieldModel> _leadFormFieldsStore = [];
 
   Future<List<LeadFormFieldModel>> fetchLeadFormFields() async {
+    if (apiClient.hasTokens) {
+      final items = await apiClient.fetchCustomFields();
+      return items.map(LeadFormFieldModel.fromJson).toList();
+    }
     return List<LeadFormFieldModel>.unmodifiable(_leadFormFieldsStore);
+  }
+
+  Future<LeadFormFieldModel?> fetchLeadFormFieldById(String id) async {
+    if (apiClient.hasTokens) {
+      final json = await apiClient.fetchCustomField(id);
+      return LeadFormFieldModel.fromJson(json);
+    }
+    for (final field in _leadFormFieldsStore) {
+      if (field.id == id) return field;
+    }
+    return null;
+  }
+
+  static String _toFieldKey(String label) {
+    final normalized = label
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    return normalized.isEmpty ? 'field' : normalized;
+  }
+
+  static String _toApiFieldType(LeadFieldAnswerType answerType) {
+    return switch (answerType) {
+      LeadFieldAnswerType.longText => 'long_text',
+      _ => answerType.name,
+    };
   }
 
   Future<LeadFormFieldModel> createLeadFormField({
@@ -443,8 +738,30 @@ class SalesRepository {
     required LeadFieldAnswerType answerType,
     required bool isRequired,
     required bool showOnLeadForm,
+    String? fieldKey,
+    int sortOrder = 10,
+    List<CustomFieldOption> options = const [],
+    int? clientId,
   }) async {
     final cleanGroup = groupName?.trim();
+    if (apiClient.hasTokens) {
+      final resolvedKey = (fieldKey != null && fieldKey.trim().isNotEmpty)
+          ? fieldKey.trim()
+          : _toFieldKey(name);
+      final json = await apiClient.createCustomField(
+        fieldKey: resolvedKey,
+        fieldLabel: name,
+        fieldType: _toApiFieldType(answerType),
+        isRequired: isRequired,
+        isActive: showOnLeadForm,
+        sortOrder: sortOrder,
+        sectionName: cleanGroup,
+        options: options.map((o) => o.toJson()).toList(),
+        clientId: clientId,
+      );
+      return LeadFormFieldModel.fromJson(json);
+    }
+
     final created = LeadFormFieldModel(
       id: 'fld_${DateTime.now().microsecondsSinceEpoch}',
       name: name.trim(),
@@ -453,6 +770,12 @@ class SalesRepository {
       isRequired: isRequired,
       showOnLeadForm: showOnLeadForm,
       createdAt: DateTime.now(),
+      fieldKey: (fieldKey != null && fieldKey.trim().isNotEmpty)
+          ? fieldKey.trim()
+          : _toFieldKey(name),
+      sortOrder: sortOrder,
+      options: List<CustomFieldOption>.unmodifiable(options),
+      clientId: clientId,
     );
     _leadFormFieldsStore.add(created);
     return created;
@@ -461,6 +784,20 @@ class SalesRepository {
   Future<LeadFormFieldModel> updateLeadFormField(
     LeadFormFieldModel field,
   ) async {
+    if (apiClient.hasTokens) {
+      final payload = <String, dynamic>{
+        'field_label': field.name.trim(),
+        'field_type': _toApiFieldType(field.answerType),
+        'section_name': field.normalizedGroupName,
+        'is_required': field.isRequired,
+        'is_active': field.showOnLeadForm,
+        'sort_order': field.sortOrder,
+        if (field.answerType == LeadFieldAnswerType.select)
+          'options': field.options.map((o) => o.toJson()).toList(),
+      };
+      final json = await apiClient.updateCustomField(field.id, fields: payload);
+      return json.isEmpty ? field : LeadFormFieldModel.fromJson(json);
+    }
     final index = _leadFormFieldsStore.indexWhere((f) => f.id == field.id);
     if (index != -1) {
       _leadFormFieldsStore[index] = field;
@@ -468,8 +805,45 @@ class SalesRepository {
     return field;
   }
 
-  Future<void> deleteLeadFormField(String id) async {
+  Future<LeadFormFieldModel> updateLeadFormFieldStatus({
+    required LeadFormFieldModel field,
+    required bool isActive,
+    bool isArchived = false,
+  }) async {
+    if (apiClient.hasTokens) {
+      final json = await apiClient.updateCustomFieldStatus(
+        field.id,
+        isActive: isActive,
+        isArchived: isArchived,
+      );
+      if (json.isNotEmpty) {
+        return LeadFormFieldModel.fromJson(json);
+      }
+      return field.copyWith(
+        showOnLeadForm: isActive && !isArchived,
+        isArchived: isArchived,
+      );
+    }
+    final updated = field.copyWith(
+      showOnLeadForm: isActive && !isArchived,
+      isArchived: isArchived,
+    );
+    final index = _leadFormFieldsStore.indexWhere((f) => f.id == field.id);
+    if (index != -1) {
+      _leadFormFieldsStore[index] = updated;
+    }
+    return updated;
+  }
+
+  Future<LeadFormFieldModel?> deleteLeadFormField(String id) async {
+    if (apiClient.hasTokens) {
+      final archivedJson = await apiClient.deleteCustomField(id);
+      return archivedJson == null
+          ? null
+          : LeadFormFieldModel.fromJson(archivedJson);
+    }
     _leadFormFieldsStore.removeWhere((f) => f.id == id);
+    return null;
   }
 
   List<FollowUpModel>? _followUpsStore;
@@ -583,6 +957,17 @@ class SalesRepository {
       ),
     ];
     return _followUpsStore!;
+  }
+
+  Future<List<LeadFollowUpEntry>> fetchLeadFollowUps(String leadId) async {
+    if (apiClient.hasTokens) {
+      final items = await apiClient.fetchLeadFollowUps(leadId);
+      return items.map(LeadFollowUpEntry.fromJson).toList();
+    }
+    for (final lead in _ensureLeadsStore()) {
+      if (lead.id == leadId) return lead.followups;
+    }
+    return const [];
   }
 
   Future<List<FollowUpModel>> fetchFollowUps() async {

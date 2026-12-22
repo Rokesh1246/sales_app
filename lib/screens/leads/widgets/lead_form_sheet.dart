@@ -1,3 +1,4 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -42,6 +43,8 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
   late String _leadLevel;
   DateTime? _nextFollowUpDate;
   TimeOfDay _nextFollowUpTime = const TimeOfDay(hour: 10, minute: 0);
+
+  bool _isScanning = false;
 
   bool get _isEdit => widget.lead != null;
 
@@ -219,12 +222,96 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
     }
   }
 
-  void _onScanVisitingCard() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Visiting card camera scanner ready to connect with OCR plugin.',
+  Future<void> _onScanVisitingCard() async {
+    final profileProvider = context.read<ProfileProvider>();
+    final leadProvider = context.read<LeadProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (!profileProvider.hasTokens) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Please sign in with an account to scan visiting cards.'),
         ),
+      );
+      return;
+    }
+
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Capture with Camera'),
+              onTap: () => Navigator.of(sheetCtx).pop(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from Gallery'),
+              onTap: () => Navigator.of(sheetCtx).pop(ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+
+    final picked = await ImagePicker().pickImage(
+      source: source,
+      imageQuality: 85,
+    );
+    if (picked == null || !mounted) return;
+
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    if (bytes.length > 5 * 1024 * 1024) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Image exceeds the 5 MB limit.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isScanning = true);
+    final result = await leadProvider.scanBusinessCard(
+      imageBytes: bytes,
+      filename: picked.name.isNotEmpty ? picked.name : 'business_card.jpg',
+    );
+    if (!mounted) return;
+    setState(() => _isScanning = false);
+
+    if (result == null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(leadProvider.leadsError ?? 'Failed to scan card.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      if (result.companyName != null) _companyCtrl.text = result.companyName!;
+      if (result.name != null) _contactCtrl.text = result.name!;
+      if (result.phone != null) _phoneCtrl.text = result.phone!;
+      if (result.email != null) _emailCtrl.text = result.email!;
+    });
+
+    final warningText = result.warnings.isNotEmpty
+        ? ' (${result.warnings.first})'
+        : '';
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Card scanned and fields auto-filled$warningText'),
+        backgroundColor: AppColors.accentGreenDark,
       ),
     );
   }
@@ -279,14 +366,20 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         OutlinedButton.icon(
-                          onPressed: _onScanVisitingCard,
-                          icon: const Icon(
-                            Icons.document_scanner_outlined,
-                            size: 16,
-                          ),
-                          label: const Text(
-                            'Scan visiting card',
-                            style: TextStyle(
+                          onPressed: _isScanning ? null : _onScanVisitingCard,
+                          icon: _isScanning
+                              ? const AppDotLoader.button(
+                                  color: AppColors.primary,
+                                  dotSize: 4,
+                                  spacing: 3,
+                                )
+                              : const Icon(
+                                  Icons.document_scanner_outlined,
+                                  size: 16,
+                                ),
+                          label: Text(
+                            _isScanning ? 'Scanning...' : 'Scan visiting card',
+                            style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                             ),
@@ -675,6 +768,40 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
   Widget _buildDynamicFieldInput(LeadFormFieldModel field) {
     final ctrl = _controllerForCustomField(field);
 
+    if (field.answerType == LeadFieldAnswerType.select &&
+        field.options.isNotEmpty) {
+      final validValues = field.options.map((o) => o.value).toSet();
+      final currentVal =
+          validValues.contains(ctrl.text) ? ctrl.text : null;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _FieldLabel(field.name, isRequired: field.isRequired),
+          DropdownButtonFormField<String>(
+            initialValue: currentVal,
+            decoration: _inputDecoration('Select ${field.name}'),
+            items: field.options
+                .map(
+                  (opt) => DropdownMenuItem<String>(
+                    value: opt.value,
+                    child: Text(opt.label),
+                  ),
+                )
+                .toList(),
+            onChanged: (value) {
+              ctrl.text = value ?? '';
+            },
+            validator: (value) {
+              if (field.isRequired && (value == null || value.trim().isEmpty)) {
+                return '${field.name} is required';
+              }
+              return null;
+            },
+          ),
+        ],
+      );
+    }
+
     if (field.answerType == LeadFieldAnswerType.date) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -787,7 +914,10 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
       LeadFieldAnswerType.email => TextInputType.emailAddress,
       LeadFieldAnswerType.phone => TextInputType.phone,
       LeadFieldAnswerType.longText => TextInputType.multiline,
-      LeadFieldAnswerType.text || LeadFieldAnswerType.date => TextInputType.text,
+      LeadFieldAnswerType.text ||
+      LeadFieldAnswerType.date ||
+      LeadFieldAnswerType.select =>
+        TextInputType.text,
     };
 
     return Column(
@@ -828,6 +958,7 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
       case LeadFieldAnswerType.longText:
       case LeadFieldAnswerType.phone:
       case LeadFieldAnswerType.date:
+      case LeadFieldAnswerType.select:
         return null;
     }
   }

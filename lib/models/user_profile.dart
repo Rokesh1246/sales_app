@@ -18,6 +18,9 @@ class PendingProfileUpdate {
 }
 
 /// Signed-in user, role/permissions, and organization branding profile.
+/// Supports the `GET /auth/users/me/` response object:
+/// `id`, `email`, `phone`, `first_name`, `last_name`, `profile_picture`,
+/// `is_active`, `is_staff`, `is_superuser`, `groups`, `group_names`, `client`.
 class UserProfile {
   const UserProfile({
     required this.id,
@@ -26,8 +29,16 @@ class UserProfile {
     required this.role,
     required this.companyName,
     required this.logoText,
+    this.firstName = '',
+    this.lastName = '',
     this.phone = '+91 98401 00001',
     this.department = 'Sales & Operations',
+    this.isActive = true,
+    this.isStaff = false,
+    this.isSuperuser = false,
+    this.groups = const [],
+    this.groupNames = const [],
+    this.client,
     this.isAdmin = true,
     this.permissions = const ['manage_employees'],
     this.logoAssetPath,
@@ -40,11 +51,19 @@ class UserProfile {
   final String id;
   final String name;
   final String email;
+  final String firstName;
+  final String lastName;
   final String phone;
   final String role;
   final String department;
   final String companyName;
   final String logoText;
+  final bool isActive;
+  final bool isStaff;
+  final bool isSuperuser;
+  final List<int> groups;
+  final List<String> groupNames;
+  final String? client;
   final bool isAdmin;
   final List<String> permissions;
   final String? logoAssetPath;
@@ -56,34 +75,123 @@ class UserProfile {
   /// True when the signed-in user has Admin access to manage employees.
   bool get canManageEmployees =>
       isAdmin ||
+      isSuperuser ||
+      isStaff ||
       role.toLowerCase() == 'admin' ||
-      permissions.contains('manage_employees');
+      permissions.contains('manage_employees') ||
+      groupNames.any((g) => g.toLowerCase().contains('admin'));
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
-    final role = (json['role'] ?? 'Employee').toString();
+    final firstName = (json['first_name'] ?? '').toString().trim();
+    final lastName = (json['last_name'] ?? '').toString().trim();
+    final combinedName =
+        [firstName, lastName].where((part) => part.isNotEmpty).join(' ');
+    final email = (json['email'] ?? '').toString();
+    final rawName = (json['name'] ?? '').toString().trim();
+    final displayName = combinedName.isNotEmpty
+        ? combinedName
+        : (rawName.isNotEmpty ? rawName : email);
+
+    final isActive = json.containsKey('is_active')
+        ? json['is_active'] == true
+        : true;
+    final isStaff = json['is_staff'] == true;
+    final isSuperuser = json['is_superuser'] == true;
+
+    final rawGroups = json['groups'];
+    final groups = rawGroups is List
+        ? rawGroups
+            .map((e) => e is int ? e : int.tryParse(e.toString()))
+            .whereType<int>()
+            .toList()
+        : const <int>[];
+
+    final rawGroupNames = json['group_names'];
+    final groupNames = rawGroupNames is List
+        ? rawGroupNames
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : const <String>[];
+
+    final rawClient = json['client'];
+    String? clientLabel;
+    String? clientCompany;
+    if (rawClient is Map) {
+      final mappedName =
+          (rawClient['name'] ?? rawClient['company_name'] ?? '').toString().trim();
+      final mappedId = (rawClient['id'] ?? '').toString().trim();
+      if (mappedName.isNotEmpty) {
+        clientLabel = mappedName;
+        clientCompany = mappedName;
+      } else if (mappedId.isNotEmpty) {
+        clientLabel = mappedId;
+      }
+    } else if (rawClient != null) {
+      final str = rawClient.toString().trim();
+      if (str.isNotEmpty) {
+        clientLabel = str;
+        if (int.tryParse(str) == null) {
+          clientCompany = str;
+        }
+      }
+    }
+
+    final explicitRole = (json['role'] ?? '').toString().trim();
+    final role = explicitRole.isNotEmpty
+        ? explicitRole
+        : (groupNames.isNotEmpty
+            ? groupNames.first
+            : (isSuperuser
+                ? 'Super Admin'
+                : (isStaff ? 'Admin' : 'Employee')));
+
     final isAdminFlag = json['is_admin'] == true ||
         json['isAdmin'] == true ||
-        role.toLowerCase() == 'admin';
+        isSuperuser ||
+        isStaff ||
+        role.toLowerCase() == 'admin' ||
+        groupNames.any((g) => g.toLowerCase().contains('admin'));
+
     final rawPerms = json['permissions'];
     final perms = rawPerms is List
         ? rawPerms.map((e) => e.toString()).toList()
-        : const <String>[];
+        : (isAdminFlag ? const ['manage_employees'] : const <String>[]);
+
+    final rawAvatar = json['profile_picture'] ?? json['avatar_url'];
+    final avatarUrl = (rawAvatar == null || rawAvatar.toString().trim().isEmpty)
+        ? null
+        : rawAvatar.toString().trim();
+
+    final rawCompany =
+        (json['company_name'] ?? json['companyName'] ?? '').toString().trim();
+    final companyName = rawCompany.isNotEmpty
+        ? rawCompany
+        : (clientCompany ?? 'SalesPro');
+
+    final rawPhone = (json['phone'] ?? '').toString().trim();
 
     return UserProfile(
       id: (json['id'] ?? '').toString(),
-      name: (json['name'] ?? '').toString(),
-      email: (json['email'] ?? '').toString(),
-      phone: (json['phone'] ?? '+91 98401 00001').toString(),
+      name: displayName,
+      firstName: firstName,
+      lastName: lastName,
+      email: email,
+      phone: rawPhone,
       role: role,
       department: (json['department'] ?? 'Sales & Operations').toString(),
-      companyName:
-          (json['company_name'] ?? json['companyName'] ?? 'SalesPro')
-              .toString(),
+      companyName: companyName,
       logoText: (json['logo_text'] ?? json['logoText'] ?? 'SalesPro').toString(),
+      isActive: isActive,
+      isStaff: isStaff,
+      isSuperuser: isSuperuser,
+      groups: List<int>.unmodifiable(groups),
+      groupNames: List<String>.unmodifiable(groupNames),
+      client: clientLabel,
       isAdmin: isAdminFlag,
-      permissions: perms,
+      permissions: List<String>.unmodifiable(perms),
       logoAssetPath: json['logo_asset_path']?.toString(),
-      avatarUrl: json['avatar_url']?.toString(),
+      avatarUrl: avatarUrl,
       planName: (json['plan_name'] ?? 'Active Business Plan').toString(),
     );
   }
@@ -91,12 +199,21 @@ class UserProfile {
   UserProfile copyWith({
     String? id,
     String? name,
+    String? firstName,
+    String? lastName,
     String? email,
     String? phone,
     String? role,
     String? department,
     String? companyName,
     String? logoText,
+    bool? isActive,
+    bool? isStaff,
+    bool? isSuperuser,
+    List<int>? groups,
+    List<String>? groupNames,
+    String? client,
+    bool clearClient = false,
     bool? isAdmin,
     List<String>? permissions,
     String? logoAssetPath,
@@ -110,12 +227,20 @@ class UserProfile {
     return UserProfile(
       id: id ?? this.id,
       name: name ?? this.name,
+      firstName: firstName ?? this.firstName,
+      lastName: lastName ?? this.lastName,
       email: email ?? this.email,
       phone: phone ?? this.phone,
       role: role ?? this.role,
       department: department ?? this.department,
       companyName: companyName ?? this.companyName,
       logoText: logoText ?? this.logoText,
+      isActive: isActive ?? this.isActive,
+      isStaff: isStaff ?? this.isStaff,
+      isSuperuser: isSuperuser ?? this.isSuperuser,
+      groups: groups ?? this.groups,
+      groupNames: groupNames ?? this.groupNames,
+      client: clearClient ? null : (client ?? this.client),
       isAdmin: isAdmin ?? this.isAdmin,
       permissions: permissions ?? this.permissions,
       logoAssetPath: logoAssetPath ?? this.logoAssetPath,

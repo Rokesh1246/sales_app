@@ -1,16 +1,20 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/user_profile.dart';
 import '../../providers/navigation_provider.dart';
-import '../../providers/notification_provider.dart';
 import '../../providers/profile_provider.dart';
+import '../../screens/auth/change_password_screen.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_routes.dart';
+import 'app_dot_loader.dart';
 import 'profile_image_picker.dart';
 
-/// Full-screen Profile page displaying user details, read-only disabled mobile field
-/// in edit mode, TL approval submission for balance profile updates, and Sign Out.
+/// Full-screen Profile page loading user details via `GET /auth/users/me/`,
+/// updating `first_name`, `phone`, and `profile_picture` via
+/// `PATCH /auth/users/me/` (`multipart/form-data`), Change Password, and Sign Out.
 class ProfileSheet extends StatefulWidget {
   const ProfileSheet({super.key});
 
@@ -29,59 +33,87 @@ class ProfileSheet extends StatefulWidget {
 class _ProfileSheetState extends State<ProfileSheet> {
   final _formKey = GlobalKey<FormState>();
   bool _isEditing = false;
-  late final TextEditingController _nameCtrl;
-  late final TextEditingController _emailCtrl;
+  late final TextEditingController _firstNameCtrl;
+  late final TextEditingController _lastNameCtrl;
   late final TextEditingController _phoneCtrl;
-  late final TextEditingController _departmentCtrl;
-  late final TextEditingController _companyCtrl;
+  Uint8List? _pendingAvatarBytes;
 
   @override
   void initState() {
     super.initState();
     final user = context.read<ProfileProvider>().profile;
-    _nameCtrl = TextEditingController(text: user.name);
-    _emailCtrl = TextEditingController(text: user.email);
+    _firstNameCtrl = TextEditingController(
+      text: user.firstName.isNotEmpty
+          ? user.firstName
+          : user.name.split(' ').first,
+    );
+    _lastNameCtrl = TextEditingController(
+      text: user.lastName.isNotEmpty
+          ? user.lastName
+          : user.name.split(' ').skip(1).join(' '),
+    );
     _phoneCtrl = TextEditingController(text: user.phone);
-    _departmentCtrl = TextEditingController(text: user.department);
-    _companyCtrl = TextEditingController(text: user.companyName);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _refreshProfile();
+    });
+  }
+
+  void _syncControllers(UserProfile user) {
+    _firstNameCtrl.text = user.firstName.isNotEmpty
+        ? user.firstName
+        : user.name.split(' ').first;
+    _lastNameCtrl.text = user.lastName.isNotEmpty
+        ? user.lastName
+        : user.name.split(' ').skip(1).join(' ');
+    _phoneCtrl.text = user.phone;
+  }
+
+  Future<void> _refreshProfile() async {
+    final provider = context.read<ProfileProvider>();
+    final updated = await provider.loadCurrentUser();
+    if (!mounted || !updated || _isEditing) return;
+    _syncControllers(provider.profile);
   }
 
   @override
   void dispose() {
-    _nameCtrl.dispose();
-    _emailCtrl.dispose();
+    _firstNameCtrl.dispose();
+    _lastNameCtrl.dispose();
     _phoneCtrl.dispose();
-    _departmentCtrl.dispose();
-    _companyCtrl.dispose();
     super.dispose();
   }
 
   void _startEditing(UserProfile user) {
-    _nameCtrl.text = user.pendingUpdate?.name ?? user.name;
-    _emailCtrl.text = user.pendingUpdate?.email ?? user.email;
-    _phoneCtrl.text = user.phone;
-    _departmentCtrl.text = user.pendingUpdate?.department ?? user.department;
-    _companyCtrl.text = user.pendingUpdate?.companyName ?? user.companyName;
-    setState(() => _isEditing = true);
+    _syncControllers(user);
+    setState(() {
+      _pendingAvatarBytes = null;
+      _isEditing = true;
+    });
   }
 
-  Future<void> _submitForTlApproval(ProfileProvider provider) async {
+  Future<void> _saveProfileChanges(ProfileProvider provider) async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final notificationProvider = context.read<NotificationProvider>();
+    FocusScope.of(context).unfocus();
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await provider.submitProfileUpdateForTlApproval(
-      name: _nameCtrl.text,
-      email: _emailCtrl.text,
-      department: _departmentCtrl.text,
-      companyName: _companyCtrl.text,
+    final ok = await provider.updateCurrentUserProfile(
+      firstName: _firstNameCtrl.text,
+      lastName: _lastNameCtrl.text.trim().isNotEmpty
+          ? _lastNameCtrl.text
+          : null,
+      phone: _phoneCtrl.text,
+      profilePictureBytes: _pendingAvatarBytes,
     );
     if (!mounted || !ok) return;
-    await notificationProvider.loadNotifications();
-    if (!mounted) return;
-    setState(() => _isEditing = false);
+    _syncControllers(provider.profile);
+    setState(() {
+      _pendingAvatarBytes = null;
+      _isEditing = false;
+    });
     messenger.showSnackBar(
       const SnackBar(
-        content: Text('Profile update submitted for TL approval'),
+        content: Text('Profile updated successfully'),
+        backgroundColor: AppColors.accentGreenDark,
       ),
     );
   }
@@ -93,21 +125,46 @@ class _ProfileSheetState extends State<ProfileSheet> {
     final user = provider.profile;
     final hasExisting = (user.avatarBytes?.isNotEmpty ?? false) ||
         (user.avatarUrl?.trim().isNotEmpty ?? false);
+    final messenger = ScaffoldMessenger.of(context);
     final result = await showProfilePhotoPickerSheet(
       context,
       hasExistingPhoto: hasExisting,
     );
-    if (result == null || !context.mounted) return;
+    if (result == null || !mounted) return;
     if (result.cleared) {
       provider.updateProfileImage(clear: true);
-      ScaffoldMessenger.of(context).showSnackBar(
+      setState(() => _pendingAvatarBytes = null);
+      messenger.showSnackBar(
         const SnackBar(content: Text('Profile image removed')),
       );
     } else if (result.bytes != null) {
-      provider.updateProfileImage(avatarBytes: result.bytes);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile image updated')),
-      );
+      if (_isEditing) {
+        setState(() => _pendingAvatarBytes = result.bytes);
+        provider.updateProfileImage(avatarBytes: result.bytes);
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Photo selected. Tap Save Changes to upload.'),
+          ),
+        );
+      } else if (provider.hasTokens) {
+        final ok = await provider.updateCurrentUserProfile(
+          profilePictureBytes: result.bytes,
+        );
+        if (!mounted) return;
+        if (ok) {
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text('Profile image updated'),
+              backgroundColor: AppColors.accentGreenDark,
+            ),
+          );
+        }
+      } else {
+        provider.updateProfileImage(avatarBytes: result.bytes);
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Profile image updated')),
+        );
+      }
     }
   }
 
@@ -153,7 +210,12 @@ class _ProfileSheetState extends State<ProfileSheet> {
                 )
               else
                 TextButton(
-                  onPressed: () => setState(() => _isEditing = false),
+                  onPressed: provider.isProfileLoading
+                      ? null
+                      : () => setState(() {
+                            _pendingAvatarBytes = null;
+                            _isEditing = false;
+                          }),
                   child: const Text(
                     'Cancel',
                     style: TextStyle(color: AppColors.textSecondary),
@@ -163,10 +225,76 @@ class _ProfileSheetState extends State<ProfileSheet> {
           ),
           body: SafeArea(
             top: false,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+            child: Column(
               children: [
-                Container(
+                if (provider.isProfileLoading)
+                  const LinearProgressIndicator(
+                    minHeight: 2,
+                    color: AppColors.primary,
+                    backgroundColor: AppColors.primarySoft,
+                  ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: _refreshProfile,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                      children: [
+                        if (provider.profileError != null &&
+                            provider.profileError!.isNotEmpty) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.danger.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppColors.danger.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  size: 18,
+                                  color: AppColors.danger,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    provider.profileError!,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.danger,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _refreshProfile,
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    minimumSize: const Size(0, 30),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text(
+                                    'Retry',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
@@ -371,81 +499,98 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Mobile number is locked. Other updates will be sent for TL approval.',
+                            'Update your name, phone number, or profile picture.',
                             style: TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,
                             ),
                           ),
                           const SizedBox(height: 14),
-                          TextFormField(
-                            controller: _phoneCtrl,
-                            enabled: false,
-                            readOnly: true,
-                            decoration: _inputDecoration(
-                              label: 'Mobile Number (Locked)',
-                              hint: 'Mobile number',
-                              isDisabled: true,
-                            ),
+                          Row(
+                            children: [
+                              ProfileAvatarView(
+                                bytes: _pendingAvatarBytes ?? user.avatarBytes,
+                                imageUrl: user.avatarUrl,
+                                radius: 26,
+                                borderColor: AppColors.primary.withValues(
+                                  alpha: 0.25,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              OutlinedButton.icon(
+                                onPressed: provider.isProfileLoading
+                                    ? null
+                                    : () => _pickProfilePhoto(
+                                          context,
+                                          provider,
+                                        ),
+                                icon: const Icon(
+                                  Icons.photo_camera_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  hasPhoto
+                                      ? 'Change Picture'
+                                      : 'Select Picture',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.primary,
+                                  side: const BorderSide(
+                                    color: AppColors.border,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 14),
                           TextFormField(
-                            controller: _nameCtrl,
+                            controller: _firstNameCtrl,
+                            textInputAction: TextInputAction.next,
                             decoration: _inputDecoration(
-                              label: 'Full Name *',
-                              hint: 'Enter full name',
+                              label: 'First Name *',
+                              hint: 'Enter first name',
                             ),
                             validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Name is required'
+                                ? 'First name is required'
                                 : null,
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
-                            controller: _emailCtrl,
-                            keyboardType: TextInputType.emailAddress,
+                            controller: _lastNameCtrl,
+                            textInputAction: TextInputAction.next,
                             decoration: _inputDecoration(
-                              label: 'Email *',
-                              hint: 'Enter email address',
-                            ),
-                            validator: (v) {
-                              final t = (v ?? '').trim();
-                              if (t.isEmpty) return 'Email is required';
-                              if (!t.contains('@')) return 'Enter valid email';
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: _departmentCtrl,
-                            decoration: _inputDecoration(
-                              label: 'Department',
-                              hint: 'Enter department',
+                              label: 'Last Name',
+                              hint: 'Enter last name',
                             ),
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
-                            controller: _companyCtrl,
+                            controller: _phoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            textInputAction: TextInputAction.done,
                             decoration: _inputDecoration(
-                              label: 'Company Name',
-                              hint: 'Enter company name',
+                              label: 'Phone *',
+                              hint: 'Enter phone number',
                             ),
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Phone number is required'
+                                : null,
                           ),
                           const SizedBox(height: 16),
                           SizedBox(
                             width: double.infinity,
                             height: 46,
-                            child: ElevatedButton.icon(
-                              onPressed: provider.isLoading
+                            child: ElevatedButton(
+                              onPressed: provider.isProfileLoading
                                   ? null
-                                  : () => _submitForTlApproval(provider),
-                              icon: const Icon(Icons.send_rounded, size: 17),
-                              label: const Text(
-                                'Submit for TL Approval',
-                                style: TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                                  : () => _saveProfileChanges(provider),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.primary,
                                 foregroundColor: Colors.white,
@@ -454,6 +599,15 @@ class _ProfileSheetState extends State<ProfileSheet> {
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                               ),
+                              child: provider.isProfileLoading
+                                  ? const AppDotLoader.button()
+                                  : const Text(
+                                      'Save Changes',
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
                             ),
                           ),
                         ],
@@ -481,9 +635,24 @@ class _ProfileSheetState extends State<ProfileSheet> {
                         ),
                         const SizedBox(height: 10),
                         _ProfileInfoRow('Full Name', user.name),
+                        if (user.firstName.isNotEmpty)
+                          _ProfileInfoRow('First Name', user.firstName),
+                        if (user.lastName.isNotEmpty)
+                          _ProfileInfoRow('Last Name', user.lastName),
                         _ProfileInfoRow('Email', user.email),
                         _ProfileInfoRow('Mobile', user.phone),
                         _ProfileInfoRow('Role', user.role),
+                        _ProfileInfoRow(
+                          'Status',
+                          user.isActive ? 'Active' : 'Inactive',
+                        ),
+                        if (user.groupNames.isNotEmpty)
+                          _ProfileInfoRow(
+                            'Groups',
+                            user.groupNames.join(', '),
+                          ),
+                        if (user.client != null && user.client!.isNotEmpty)
+                          _ProfileInfoRow('Client', user.client!),
                         _ProfileInfoRow('Department', user.department),
                         _ProfileInfoRow('Company', user.companyName),
                         _ProfileInfoRow('Plan', user.planName),
@@ -535,6 +704,13 @@ class _ProfileSheetState extends State<ProfileSheet> {
                               .selectSection(AppSection.leadSettings);
                         },
                       ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.lock_outline_rounded),
+                        title: const Text('Change Password'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => ChangePasswordScreen.show(context),
+                      ),
                     ],
                   ),
                 ),
@@ -570,6 +746,10 @@ class _ProfileSheetState extends State<ProfileSheet> {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
+                    ),
+                  ),
+                ),
+                      ],
                     ),
                   ),
                 ),

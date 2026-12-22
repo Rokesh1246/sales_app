@@ -674,10 +674,38 @@ class _StatusBadge extends StatelessWidget {
 
 /// Full-screen Lead Details & Actions page opened when tapping any Lead card.
 /// Shows Edit, Reschedule, Follow-up, and Delete actions cleanly.
-class _LeadDetailsScreen extends StatelessWidget {
+class _LeadDetailsScreen extends StatefulWidget {
   const _LeadDetailsScreen({required this.initialLead});
 
   final LeadModel initialLead;
+
+  @override
+  State<_LeadDetailsScreen> createState() => _LeadDetailsScreenState();
+}
+
+class _LeadDetailsScreenState extends State<_LeadDetailsScreen> {
+  bool _isLoadingDetail = false;
+  LeadModel? _fetchedLead;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _loadDetail();
+    });
+  }
+
+  Future<void> _loadDetail() async {
+    setState(() => _isLoadingDetail = true);
+    final detail =
+        await context.read<LeadProvider>().fetchLeadById(widget.initialLead.id);
+    if (!mounted) return;
+    setState(() {
+      if (detail != null) _fetchedLead = detail;
+      _isLoadingDetail = false;
+    });
+  }
 
   Future<void> _confirmDelete(
     BuildContext context,
@@ -727,8 +755,8 @@ class _LeadDetailsScreen extends StatelessWidget {
     return Consumer<LeadProvider>(
       builder: (context, provider, _) {
         final lead = provider.leads.firstWhere(
-          (item) => item.id == initialLead.id,
-          orElse: () => initialLead,
+          (item) => item.id == widget.initialLead.id,
+          orElse: () => _fetchedLead ?? widget.initialLead,
         );
         final (levelBg, levelFg) = _LeadSummaryCard._levelColors(lead.leadLevel);
         final isOverdue = _LeadsScreenState.isOverdue(lead);
@@ -770,9 +798,18 @@ class _LeadDetailsScreen extends StatelessWidget {
           ),
           body: SafeArea(
             top: false,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 80),
+            child: Column(
               children: [
+                if (_isLoadingDetail)
+                  const LinearProgressIndicator(
+                    minHeight: 2,
+                    color: AppColors.primary,
+                    backgroundColor: AppColors.primarySoft,
+                  ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 80),
+                    children: [
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -873,7 +910,7 @@ class _LeadDetailsScreen extends StatelessWidget {
                         const SizedBox(height: 4),
                         ...lead.customFieldValues.entries.map((entry) {
                           final matched = provider.formFields.where(
-                            (f) => f.id == entry.key,
+                            (f) => f.id == entry.key || f.fieldKey == entry.key,
                           );
                           final label = matched.isNotEmpty
                               ? matched.first.name
@@ -884,6 +921,114 @@ class _LeadDetailsScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (lead.followups.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Follow-up History (${lead.followups.length})',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        ...List.generate(lead.followups.length, (index) {
+                          final fu = lead.followups[index];
+                          final isLast = index == lead.followups.length - 1;
+                          return Container(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            decoration: BoxDecoration(
+                              border: isLast
+                                  ? null
+                                  : const Border(
+                                      bottom:
+                                          BorderSide(color: AppColors.divider),
+                                    ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        fu.subject.isNotEmpty
+                                            ? fu.subject
+                                            : fu.followupType.toUpperCase(),
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    _StatusBadge(
+                                      text: fu.status,
+                                      background: fu.status.toLowerCase() ==
+                                              'completed'
+                                          ? AppColors.successBg
+                                          : AppColors.warningBg,
+                                      foreground: fu.status.toLowerCase() ==
+                                              'completed'
+                                          ? AppColors.successText
+                                          : AppColors.warningText,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  [
+                                    fu.followupType.toUpperCase(),
+                                    if (fu.followupDate != null)
+                                      _LeadsScreenState.formatDateTime(
+                                        fu.followupDate!,
+                                      ),
+                                  ].join(' • '),
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                                if (fu.remarks != null &&
+                                    fu.remarks!.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    fu.remarks!,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                                if (fu.createdByEmail != null &&
+                                    fu.createdByEmail!.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'By: ${fu.createdByEmail!}',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 Row(
                   children: [
@@ -969,6 +1114,9 @@ class _LeadDetailsScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
+                  ),
+                ),
+                    ],
                   ),
                 ),
               ],
