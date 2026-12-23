@@ -6,8 +6,11 @@ import '../../core/constants/app_routes.dart';
 import '../../core/widgets/app_drawer.dart';
 import '../../core/widgets/app_header.dart';
 import '../../core/widgets/app_svg_icon.dart';
+import '../../providers/dashboard_provider.dart';
+import '../../providers/lead_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/profile_provider.dart';
+import '../../services/sales_repository.dart';
 import '../billing/my_plan_screen.dart';
 import '../billing/payment_screen.dart';
 import '../dashboard/dashboard_screen.dart';
@@ -27,6 +30,18 @@ class MainShellScreen extends StatefulWidget {
 
 class _MainShellScreenState extends State<MainShellScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (context.read<SalesRepository>().apiClient.hasTokens) {
+        context.read<DashboardProvider>().loadDashboard();
+        context.read<LeadProvider>().loadLeadsData();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

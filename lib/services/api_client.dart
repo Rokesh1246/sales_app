@@ -180,12 +180,29 @@ class ApiClient {
     _refreshToken = null;
   }
 
-  Uri buildUri(String endpoint) {
+  Uri buildUri(String endpoint, {Map<String, dynamic>? queryParameters}) {
     final normalizedBase =
         baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
     final normalizedPath =
         endpoint.startsWith('/') ? endpoint : '/$endpoint';
-    return Uri.parse('$normalizedBase$normalizedPath');
+    final uri = Uri.parse('$normalizedBase$normalizedPath');
+    if (queryParameters == null || queryParameters.isEmpty) {
+      return uri;
+    }
+    final cleanedParams = <String, String>{};
+    for (final entry in queryParameters.entries) {
+      final val = entry.value?.toString().trim() ?? '';
+      if (val.isNotEmpty) {
+        cleanedParams[entry.key] = val;
+      }
+    }
+    if (cleanedParams.isEmpty) return uri;
+    return uri.replace(
+      queryParameters: {
+        ...uri.queryParameters,
+        ...cleanedParams,
+      },
+    );
   }
 
   /// Standard JSON headers, attaching `Authorization: <prefix> <accessToken>`
@@ -916,7 +933,7 @@ class ApiClient {
     bool isActive = true,
     int sortOrder = 10,
     String? sectionName,
-    List<Map<String, String>> options = const [],
+    List<Map<String, dynamic>> options = const [],
     int? clientId,
   }) async {
     final uri = buildUri(customFieldsEndpoint);
@@ -931,7 +948,7 @@ class ApiClient {
       if (sectionName != null && sectionName.trim().isNotEmpty)
         'section_name': sectionName.trim(),
       if (options.isNotEmpty) 'options': options,
-      if (clientId != null) 'client_id': clientId,
+      'client_id': ?clientId,
     };
 
     AppLogger.i(
@@ -1158,16 +1175,22 @@ class ApiClient {
   /// raw array responses.
   Future<List<Map<String, dynamic>>> fetchLeads({String? status}) async {
     final trimmedStatus = status?.trim().toLowerCase();
-    final endpoint = (trimmedStatus != null && trimmedStatus.isNotEmpty)
-        ? '$leadsEndpoint?status=${Uri.encodeQueryComponent(trimmedStatus)}'
-        : leadsEndpoint;
-    final uri = buildUri(endpoint);
+    final queryParams =
+        (trimmedStatus != null &&
+                trimmedStatus.isNotEmpty &&
+                trimmedStatus != 'all')
+            ? <String, String>{'status': trimmedStatus}
+            : null;
+    final uri = buildUri(leadsEndpoint, queryParameters: queryParams);
     AppLogger.i(
       'API REQUEST -> GET $uri (Auth attached: $hasTokens)',
     );
 
     try {
-      final response = await get(endpoint);
+      final response = await get(
+        leadsEndpoint,
+        queryParameters: queryParams,
+      );
       AppLogger.i(
         'API RESPONSE <- GET $uri\n'
         'Status: ${response.statusCode}\n'
@@ -1179,8 +1202,10 @@ class ApiClient {
         final List<dynamic> items;
         if (decoded is List) {
           items = decoded;
-        } else if (decoded is Map && decoded['results'] is List) {
-          items = decoded['results'] as List<dynamic>;
+        } else if (decoded is Map) {
+          final candidate =
+              decoded['results'] ?? decoded['data'] ?? decoded['leads'];
+          items = candidate is List ? candidate : const [];
         } else {
           items = const [];
         }
@@ -1224,14 +1249,14 @@ class ApiClient {
         'customer_email': customerEmail.trim(),
       if (address != null && address.trim().isNotEmpty)
         'address': address.trim(),
-      if (latitude != null) 'latitude': latitude,
-      if (longitude != null) 'longitude': longitude,
+      'latitude': ?latitude,
+      'longitude': ?longitude,
       if (locationAddress != null && locationAddress.trim().isNotEmpty)
         'location_address': locationAddress.trim(),
       if (remarks != null && remarks.trim().isNotEmpty)
         'remarks': remarks.trim(),
       if (customFields.isNotEmpty) 'custom_fields': customFields,
-      if (clientId != null) 'client_id': clientId,
+      'client_id': ?clientId,
     };
 
     AppLogger.i(
@@ -1784,8 +1809,11 @@ class ApiClient {
     }
   }
 
-  Future<http.Response> get(String endpoint) {
-    final uri = buildUri(endpoint);
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, dynamic>? queryParameters,
+  }) {
+    final uri = buildUri(endpoint, queryParameters: queryParameters);
     return _sendWithAuthRetry(
       method: 'GET',
       uri: uri,
@@ -1838,21 +1866,30 @@ class ApiClient {
     required Future<http.Response> Function(Map<String, String> headers) request,
   }) async {
     final headers = buildHeaders(includeAuth: true);
-    AppLogger.d(
-      'API REQUEST -> $method $uri (Auth attached: ${headers.containsKey('Authorization')})',
+    AppLogger.i(
+      'API REQUEST -> $method $uri\n'
+      'Auth attached: ${headers.containsKey('Authorization')}',
     );
     var response = await request(headers).timeout(const Duration(seconds: 20));
-    AppLogger.d('API RESPONSE <- $method $uri (${response.statusCode})');
+    AppLogger.i(
+      'API RESPONSE <- $method $uri\n'
+      'Status: ${response.statusCode}\n'
+      'Body: ${response.body}',
+    );
     if (response.statusCode == 401 &&
         _refreshToken != null &&
         _refreshToken!.isNotEmpty) {
       await refreshAccessToken();
       final refreshedHeaders = buildHeaders(includeAuth: true);
-      AppLogger.d('API RETRY -> $method $uri with refreshed token');
+      AppLogger.i('API RETRY -> $method $uri with refreshed token');
       response = await request(refreshedHeaders).timeout(
         const Duration(seconds: 20),
       );
-      AppLogger.d('API RETRY RESPONSE <- $method $uri (${response.statusCode})');
+      AppLogger.i(
+        'API RETRY RESPONSE <- $method $uri\n'
+        'Status: ${response.statusCode}\n'
+        'Body: ${response.body}',
+      );
     }
     return response;
   }
@@ -1896,6 +1933,18 @@ class ApiClient {
       );
     }
     return response;
+  }
+
+  /// Safely decodes a JSON response body and throws [ApiException] if non-2xx.
+  dynamic decodeJsonResponse(http.Response response) {
+    final decoded = _tryDecodeJson(response.body);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return decoded;
+    }
+    throw ApiException(
+      _extractErrorMessage(decoded, response.statusCode),
+      statusCode: response.statusCode,
+    );
   }
 
   static dynamic _tryDecodeJson(String body) {

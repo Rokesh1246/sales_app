@@ -17,6 +17,15 @@ class SalesRepository {
 
   final ApiClient apiClient;
 
+  static const String leadsEndpoint = '/leads/';
+  static const Set<String> leadStatusQueryValues = {
+    'new',
+    'contacted',
+    'qualified',
+    'lost',
+    'won',
+  };
+
   String? get accessToken => apiClient.accessToken;
   String? get refreshToken => apiClient.refreshToken;
   bool get hasTokens => apiClient.hasTokens;
@@ -451,12 +460,37 @@ class SalesRepository {
     return _leadsStore!;
   }
 
+  /// Fetches leads from `GET /leads/` with the JWT `Authorization` header.
+  /// When [status] is one of `new`, `contacted`, `qualified`, `lost`, or `won`,
+  /// sends `?status=<value>` as a query parameter.
   Future<List<LeadModel>> fetchLeads({String? status}) async {
+    final normalizedStatus = _normalizeLeadStatusQuery(status);
+
     if (apiClient.hasTokens) {
-      final items = await apiClient.fetchLeads(status: status);
-      return items.map(LeadModel.fromJson).toList();
+      final items = await apiClient.fetchLeads(status: normalizedStatus);
+      final fetched = items.map(LeadModel.fromJson).toList();
+      if (normalizedStatus == null) {
+        _leadsStore = fetched;
+      }
+      return List<LeadModel>.unmodifiable(fetched);
     }
-    return List<LeadModel>.unmodifiable(_ensureLeadsStore());
+
+    final store = _ensureLeadsStore();
+    if (normalizedStatus == null) {
+      return List<LeadModel>.unmodifiable(store);
+    }
+    return List<LeadModel>.unmodifiable(
+      store.where(
+        (lead) => lead.status.trim().toLowerCase() == normalizedStatus,
+      ),
+    );
+  }
+
+  static String? _normalizeLeadStatusQuery(String? status) {
+    if (status == null) return null;
+    final trimmed = status.trim().toLowerCase();
+    if (trimmed.isEmpty || trimmed == 'all') return null;
+    return leadStatusQueryValues.contains(trimmed) ? trimmed : trimmed;
   }
 
   Future<List<LeadModel>> fetchMyLeads() async {

@@ -572,8 +572,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final mockClient = MockClient((request) async {
-        if (request.url.toString() ==
-            'https://crm.freightengage.com/auth/users/me/') {
+        if (request.url.path == '/auth/users/me/') {
           expect(
             request.headers['Authorization'],
             'Bearer jwt_access_token_123',
@@ -620,21 +619,46 @@ void main() {
             200,
           );
         }
-        expect(
-          request.url.toString(),
-          'https://crm.freightengage.com/auth/jwt/create/',
-        );
-        expect(request.method, 'POST');
-        final payload = jsonDecode(request.body) as Map<String, dynamic>;
-        expect(payload['email'], 'win@gmail.com');
-        expect(payload['password'], '123456');
-        return http.Response(
-          jsonEncode({
-            'access': 'jwt_access_token_123',
-            'refresh': 'jwt_refresh_token_456',
-          }),
-          200,
-        );
+        if (request.url.path == '/auth/jwt/create/') {
+          expect(
+            request.url.toString(),
+            'https://crm.freightengage.com/auth/jwt/create/',
+          );
+          expect(request.method, 'POST');
+          final payload = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(payload['email'], 'win@gmail.com');
+          expect(payload['password'], '123456');
+          return http.Response(
+            jsonEncode({
+              'access': 'jwt_access_token_123',
+              'refresh': 'jwt_refresh_token_456',
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/leads/') {
+          expect(request.method, 'GET');
+          expect(
+            request.headers['Authorization'],
+            'Bearer jwt_access_token_123',
+          );
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'ld_api_1',
+                'company_name': 'PortZo Cargo Pvt Ltd',
+                'contact_name': 'Aravind',
+                'phone': '+91 98401 11223',
+                'status': 'new',
+                'lead_level': 'High',
+                'source': 'Website',
+                'created_at': DateTime.now().toIso8601String(),
+              },
+            ]),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
       });
       final repo = SalesRepository(
         apiClient: ApiClient(client: mockClient),
@@ -1393,6 +1417,8 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('Change Password'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Change Password'));
       await tester.pumpAndSettle();
       expect(find.text('Update Your Password'), findsOneWidget);
@@ -1549,7 +1575,7 @@ void main() {
           lastMethod = request.method;
           lastAuthHeader = request.headers['Authorization'];
           lastContentType = request.headers['content-type'];
-          lastBody = request.body;
+          lastBody = latin1.decode(request.bodyBytes);
 
           expect(
             request.url.toString(),
@@ -1740,8 +1766,11 @@ void main() {
         find.widgetWithText(TextFormField, 'Create a password'),
         'Password123',
       );
-      await tester.ensureVisible(find.text('Create Account').last);
-      await tester.tap(find.text('Create Account').last);
+      await tester.ensureVisible(
+        find.widgetWithText(ElevatedButton, 'Create Account'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Create Account'));
       await tester.pumpAndSettle();
 
       expect(requestCount, 1);
@@ -1752,8 +1781,11 @@ void main() {
         find.widgetWithText(TextFormField, 'Enter your email'),
         'user@example.com',
       );
-      await tester.ensureVisible(find.text('Create Account').last);
-      await tester.tap(find.text('Create Account').last);
+      await tester.ensureVisible(
+        find.widgetWithText(ElevatedButton, 'Create Account'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Create Account'));
       await tester.pumpAndSettle();
 
       expect(requestCount, 2);
@@ -2712,7 +2744,7 @@ void main() {
           expect(request.url.path, '/leads/scan-card/');
           authHeader = request.headers['Authorization'];
           contentType = request.headers['content-type'];
-          body = request.body;
+          body = latin1.decode(request.bodyBytes);
           return http.Response(
             jsonEncode({
               'suggested_lead': {
@@ -3125,6 +3157,150 @@ void main() {
       expect(items[0].id, '5');
       expect(items[0].subject, 'Postman test call');
       expect(items[0].status, 'pending');
+    },
+  );
+
+  testWidgets(
+    'List Lead API sends GET /leads/ with Authorization header and status=<new|contacted|qualified|lost|won> query parameter',
+    (WidgetTester tester) async {
+      final recordedRequests = <http.Request>[];
+      final sampleByStatus = <String, List<Map<String, dynamic>>>{
+        'new': [
+          {
+            'id': '1',
+            'company_name': 'Alpha New Logistics',
+            'contact_name': 'Ramesh',
+            'phone': '+91 90000 11111',
+            'status': 'new',
+            'lead_level': 'High',
+          },
+        ],
+        'contacted': [
+          {
+            'id': '2',
+            'company_name': 'Beta Contacted Freight',
+            'contact_name': 'Sita',
+            'phone': '+91 90000 22222',
+            'status': 'contacted',
+            'lead_level': 'Medium',
+          },
+        ],
+        'qualified': [
+          {
+            'id': '3',
+            'company_name': 'Gamma Qualified Cargo',
+            'contact_name': 'Vikram',
+            'phone': '+91 90000 33333',
+            'status': 'qualified',
+            'lead_level': 'High',
+          },
+        ],
+        'lost': [
+          {
+            'id': '4',
+            'company_name': 'Delta Lost Shipping',
+            'contact_name': 'Manoj',
+            'phone': '+91 90000 44444',
+            'status': 'lost',
+            'lead_level': 'Low',
+          },
+        ],
+        'won': [
+          {
+            'id': '5',
+            'company_name': 'Omega Won Marine',
+            'contact_name': 'Kavya',
+            'phone': '+91 90000 55555',
+            'status': 'won',
+            'lead_level': 'High',
+          },
+        ],
+      };
+
+      final mockClient = MockClient((request) async {
+        recordedRequests.add(request);
+        if (request.url.path == '/auth/jwt/create/') {
+          return http.Response(
+            jsonEncode({'access': 'live_tok_999', 'refresh': 'ref_999'}),
+            200,
+          );
+        }
+        if (request.url.path == '/leads/') {
+          expect(request.method, 'GET');
+          expect(request.headers['Authorization'], 'Bearer live_tok_999');
+          final status = request.url.queryParameters['status'];
+          final payload = status == null
+              ? sampleByStatus.values.expand((e) => e).toList()
+              : (sampleByStatus[status] ?? const []);
+          return http.Response(jsonEncode({'results': payload}), 200);
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final repo = SalesRepository(apiClient: ApiClient(client: mockClient));
+      await repo.loginWithJwt(email: 'win@gmail.com', password: '123456');
+
+      for (final status in const [
+        'new',
+        'contacted',
+        'qualified',
+        'lost',
+        'won',
+      ]) {
+        final result = await repo.fetchLeads(status: status);
+        expect(result.length, 1);
+        expect(result.first.status.toLowerCase(), status);
+        final lastReq = recordedRequests.last;
+        expect(
+          lastReq.url.toString(),
+          'https://crm.freightengage.com/leads/?status=$status',
+        );
+        expect(lastReq.headers['Authorization'], 'Bearer live_tok_999');
+      }
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(repository: repo, initialAuthenticated: true),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Leads'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('5 Leads'), findsOneWidget);
+      expect(find.text('Alpha New Logistics'), findsOneWidget);
+
+      final wonChip = find.byKey(const ValueKey('lead_status_filter_won'));
+      await tester.ensureVisible(wonChip);
+      await tester.pumpAndSettle();
+      await tester.tap(wonChip);
+      await tester.pumpAndSettle();
+
+      expect(
+        recordedRequests.last.url.toString(),
+        'https://crm.freightengage.com/leads/?status=won',
+      );
+      expect(find.text('1 Leads'), findsOneWidget);
+      expect(find.text('Omega Won Marine'), findsOneWidget);
+      expect(find.text('Alpha New Logistics'), findsNothing);
+
+      final qualifiedChip =
+          find.byKey(const ValueKey('lead_status_filter_qualified'));
+      await tester.ensureVisible(qualifiedChip);
+      await tester.pumpAndSettle();
+      await tester.tap(qualifiedChip);
+      await tester.pumpAndSettle();
+
+      expect(
+        recordedRequests.last.url.toString(),
+        'https://crm.freightengage.com/leads/?status=qualified',
+      );
+      expect(find.text('Gamma Qualified Cargo'), findsOneWidget);
+      expect(find.text('Omega Won Marine'), findsNothing);
     },
   );
 }

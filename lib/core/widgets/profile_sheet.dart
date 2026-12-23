@@ -517,33 +517,36 @@ class _ProfileSheetState extends State<ProfileSheet> {
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              OutlinedButton.icon(
-                                onPressed: provider.isProfileLoading
-                                    ? null
-                                    : () => _pickProfilePhoto(
-                                          context,
-                                          provider,
-                                        ),
-                                icon: const Icon(
-                                  Icons.photo_camera_outlined,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  hasPhoto
-                                      ? 'Change Picture'
-                                      : 'Select Picture',
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
+                              Flexible(
+                                child: OutlinedButton.icon(
+                                  onPressed: provider.isProfileLoading
+                                      ? null
+                                      : () => _pickProfilePhoto(
+                                            context,
+                                            provider,
+                                          ),
+                                  icon: const Icon(
+                                    Icons.photo_camera_outlined,
+                                    size: 16,
                                   ),
-                                ),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppColors.primary,
-                                  side: const BorderSide(
-                                    color: AppColors.border,
+                                  label: Text(
+                                    hasPhoto
+                                        ? 'Change Picture'
+                                        : 'Select Picture',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.primary,
+                                    side: const BorderSide(
+                                      color: AppColors.border,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
                                   ),
                                 ),
                               ),

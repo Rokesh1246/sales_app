@@ -49,9 +49,19 @@ class LeadProvider extends ChangeNotifier {
   bool _isSaving = false;
   String? _customFieldsError;
   String? _leadsError;
+  String? _selectedStatusFilter;
 
   String? get customFieldsError => _customFieldsError;
   String? get leadsError => _leadsError;
+  String? get errorMessage => _leadsError;
+
+  static const List<String> apiStatusFilters = [
+    'new',
+    'contacted',
+    'qualified',
+    'lost',
+    'won',
+  ];
 
   List<LeadModel> get leads => List.unmodifiable(_leads);
   List<LeadModel> get myLeads => List.unmodifiable(_myLeads);
@@ -214,6 +224,7 @@ class LeadProvider extends ChangeNotifier {
   List<String> get leadSources => List.unmodifiable(_leadSources);
   bool get isLoading => _isLoading;
   bool get isSaving => _isSaving;
+  String? get selectedStatusFilter => _selectedStatusFilter;
 
   List<LeadModel> get filteredLeads {
     final query = _searchQuery.trim().toLowerCase();
@@ -237,16 +248,47 @@ class LeadProvider extends ChangeNotifier {
     return list.every((item) => _selectedIds.contains(item.id));
   }
 
-  Future<void> loadLeadsData({String? statusFilter}) async {
+  Future<void> loadLeadsData({String? status, String? statusFilter}) async {
+    final requestedStatus = status ?? statusFilter;
+    if (requestedStatus != null) {
+      final clean = requestedStatus.trim().toLowerCase();
+      _selectedStatusFilter =
+          (clean.isEmpty || clean == 'all') ? null : clean;
+    }
     _isLoading = true;
+    _leadsError = null;
     notifyListeners();
     try {
-      await _refreshLeadsSafe(status: statusFilter);
+      await _refreshLeadsSafe(status: _selectedStatusFilter);
       _followUps = await _repository.fetchFollowUps();
       await _refreshFormFieldsSafe();
       _selectedIds.removeWhere(
         (id) => !_leads.any((lead) => lead.id == id),
       );
+    } catch (e) {
+      _leadsError = e.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Queries `GET /leads/?status=<new|contacted|qualified|lost|won>` (or all if null).
+  Future<void> setStatusFilter(String? status) async {
+    final clean = status?.trim().toLowerCase();
+    final nextFilter =
+        (clean == null || clean.isEmpty || clean == 'all') ? null : clean;
+    _selectedStatusFilter = nextFilter;
+    _isLoading = true;
+    _leadsError = null;
+    notifyListeners();
+    try {
+      await _refreshLeadsSafe(status: _selectedStatusFilter);
+      _selectedIds.removeWhere(
+        (id) => !_leads.any((lead) => lead.id == id),
+      );
+    } catch (e) {
+      _leadsError = e.toString();
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -648,7 +690,7 @@ class LeadProvider extends ChangeNotifier {
         locationAddress: locationAddress,
         clientId: clientId,
       );
-      _leads = await _repository.fetchLeads();
+      _leads = await _repository.fetchLeads(status: _selectedStatusFilter);
       _followUps = await _repository.fetchFollowUps();
       return true;
     } on ApiException catch (e) {
@@ -674,7 +716,7 @@ class LeadProvider extends ChangeNotifier {
         customFieldValues: _mapCustomFieldKeysForApi(updated.customFieldValues),
       );
       await _repository.updateLead(apiReady);
-      _leads = await _repository.fetchLeads();
+      _leads = await _repository.fetchLeads(status: _selectedStatusFilter);
       _followUps = await _repository.fetchFollowUps();
       return true;
     } on ApiException catch (e) {
@@ -710,7 +752,7 @@ class LeadProvider extends ChangeNotifier {
         employeeName: employeeName,
         isReschedule: isReschedule,
       );
-      _leads = await _repository.fetchLeads();
+      _leads = await _repository.fetchLeads(status: _selectedStatusFilter);
       _followUps = await _repository.fetchFollowUps();
       return true;
     } finally {
@@ -727,7 +769,7 @@ class LeadProvider extends ChangeNotifier {
     try {
       await _repository.deleteLeads(ids);
       _selectedIds.clear();
-      _leads = await _repository.fetchLeads();
+      _leads = await _repository.fetchLeads(status: _selectedStatusFilter);
       return ids.length;
     } finally {
       _isSaving = false;
@@ -741,7 +783,7 @@ class LeadProvider extends ChangeNotifier {
     try {
       await _repository.deleteLeads([id]);
       _selectedIds.remove(id);
-      _leads = await _repository.fetchLeads();
+      _leads = await _repository.fetchLeads(status: _selectedStatusFilter);
       return true;
     } finally {
       _isSaving = false;

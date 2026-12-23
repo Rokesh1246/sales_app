@@ -276,11 +276,70 @@ class _LeadsScreenState extends State<LeadsScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _FilterChipPill(
+                  key: const ValueKey('lead_status_filter_all'),
+                  label: 'All Status',
+                  isSelected: provider.selectedStatusFilter == null,
+                  activeColor: AppColors.royalBlue,
+                  onTap: () => provider.setStatusFilter(null),
+                ),
+                ...LeadProvider.apiStatusFilters.map((statusKey) {
+                  final label =
+                      '${statusKey[0].toUpperCase()}${statusKey.substring(1)}';
+                  return Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: _FilterChipPill(
+                      key: ValueKey('lead_status_filter_$statusKey'),
+                      label: label,
+                      isSelected: provider.selectedStatusFilter == statusKey,
+                      activeColor: AppColors.royalBlue,
+                      onTap: () => provider.setStatusFilter(statusKey),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
           const SizedBox(height: 12),
           if (provider.isLoading)
             const Padding(
               padding: EdgeInsets.all(32),
               child: Center(child: AppDotLoader()),
+            )
+          else if (provider.errorMessage != null)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: AppColors.danger.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Column(
+                children: [
+                  Text(
+                    provider.errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      color: AppColors.danger,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => provider.loadLeadsData(),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              ),
             )
           else if (leads.isEmpty)
             Container(
@@ -317,6 +376,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
 
 class _FilterChipPill extends StatelessWidget {
   const _FilterChipPill({
+    super.key,
     required this.label,
     required this.isSelected,
     required this.activeColor,

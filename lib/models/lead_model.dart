@@ -178,11 +178,20 @@ class LeadModel {
         }
       }
     }
-
     final rawEmail = (json['customer_email'] ?? json['email'])?.toString().trim();
     final rawAddress = json['address']?.toString().trim();
     final rawLocAddress = json['location_address']?.toString().trim();
     final rawNotes = (json['remarks'] ?? json['notes'])?.toString().trim();
+
+    final rawAssigned = json['assigned_to'] ?? json['assignedTo'];
+    String? assignedTo;
+    if (rawAssigned is Map) {
+      assignedTo =
+          (rawAssigned['name'] ?? rawAssigned['email'] ?? rawAssigned['id'])
+              ?.toString();
+    } else if (rawAssigned != null && rawAssigned.toString().isNotEmpty) {
+      assignedTo = rawAssigned.toString();
+    }
 
     final rawFollowups = json['followups'];
     final followups = rawFollowups is List
@@ -195,24 +204,36 @@ class LeadModel {
     return LeadModel(
       id: (json['id'] ?? '').toString(),
       companyName:
-          (json['company_name'] ?? json['companyName'])?.toString(),
-      name: (json['contact_name'] ?? json['name'] ?? '').toString(),
+          (json['company_name'] ?? json['companyName'] ?? json['company'])
+              ?.toString(),
+      name: (json['contact_name'] ??
+              json['name'] ??
+              json['client_name'] ??
+              json['full_name'] ??
+              '')
+          .toString(),
       email: (rawEmail == null || rawEmail.isEmpty) ? null : rawEmail,
-      phone: (json['phone'] ?? '').toString(),
+      phone: (json['phone'] ?? json['mobile'] ?? json['phone_number'] ?? '')
+          .toString(),
       address: (rawAddress == null || rawAddress.isEmpty) ? null : rawAddress,
       notes: (rawNotes == null || rawNotes.isEmpty) ? null : rawNotes,
-      leadLevel:
-          (json['lead_level'] ?? json['leadLevel'] ?? 'Medium').toString(),
+      leadLevel: _normalizeLabel(
+        (json['lead_level'] ?? json['leadLevel'] ?? 'Medium').toString(),
+        fallback: 'Medium',
+      ),
       status: _normalizeStatus((json['status'] ?? 'New').toString()),
       source: (json['source'] ?? 'Manual').toString(),
-      assignedTo:
-          (json['assigned_to'] ?? json['assignedTo'])?.toString(),
+      assignedTo: assignedTo,
       createdAt: DateTime.tryParse(
             (json['created_at'] ?? json['createdAt'] ?? '').toString(),
           ) ??
           DateTime.now(),
       nextFollowUpAt: DateTime.tryParse(
-        (json['next_follow_up_at'] ?? json['nextFollowUpAt'] ?? '').toString(),
+        (json['next_follow_up_at'] ??
+                json['nextFollowUpAt'] ??
+                json['next_followup'] ??
+                '')
+            .toString(),
       ),
       followUpNotes:
           (json['follow_up_notes'] ?? json['followUpNotes'])?.toString(),
@@ -227,6 +248,12 @@ class LeadModel {
       updatedAt: DateTime.tryParse((json['updated_at'] ?? '').toString()),
       followups: List<LeadFollowUpEntry>.unmodifiable(followups),
     );
+  }
+
+  static String _normalizeLabel(String raw, {required String fallback}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return fallback;
+    return '${trimmed[0].toUpperCase()}${trimmed.substring(1).toLowerCase()}';
   }
 
   Map<String, dynamic> toJson() {
