@@ -1,6 +1,7 @@
 import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
 
+import '../models/user_profile.dart';
 import '../services/sales_repository.dart';
 import 'billing_provider.dart';
 import 'dashboard_provider.dart';
@@ -16,6 +17,7 @@ abstract final class AppProviders {
   static List<SingleChildWidget> create(
     SalesRepository repository, {
     bool initialAuthenticated = false,
+    UserProfile? initialProfile,
   }) {
     return [
       Provider<SalesRepository>.value(value: repository),
@@ -23,10 +25,17 @@ abstract final class AppProviders {
         create: (_) => NavigationProvider(),
       ),
       ChangeNotifierProvider<ProfileProvider>(
-        create: (_) => ProfileProvider(
-          repository,
-          initialAuthenticated: initialAuthenticated,
-        )..loadProfile(),
+        create: (_) {
+          final provider = ProfileProvider(
+            repository,
+            initialAuthenticated: initialAuthenticated,
+            initialProfile: initialProfile,
+          );
+          if (initialProfile == null && !repository.hasTokens) {
+            provider.loadProfile();
+          }
+          return provider;
+        },
       ),
       ChangeNotifierProvider<NotificationProvider>(
         create: (_) => NotificationProvider(repository)..loadNotifications(),

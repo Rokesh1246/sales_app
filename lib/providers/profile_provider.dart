@@ -9,8 +9,32 @@ import '../services/sales_repository.dart';
 
 /// Manages user authentication, signed-in profile, active plan name, and branding.
 class ProfileProvider extends ChangeNotifier {
-  ProfileProvider(this._repository, {bool initialAuthenticated = false})
-      : _isAuthenticated = initialAuthenticated;
+  ProfileProvider(
+    this._repository, {
+    bool initialAuthenticated = false,
+    UserProfile? initialProfile,
+  }) : _isAuthenticated = initialAuthenticated {
+    if (initialProfile != null) {
+      _profile = initialProfile;
+    }
+    _repository.apiClient.onSessionExpired = _handleSessionExpired;
+  }
+
+  @override
+  void dispose() {
+    if (_repository.apiClient.onSessionExpired == _handleSessionExpired) {
+      _repository.apiClient.onSessionExpired = null;
+    }
+    super.dispose();
+  }
+
+  void _handleSessionExpired() {
+    _repository.clearAuthTokens();
+    _errorMessage = 'Session expired. Please sign in again.';
+    _profileError = null;
+    _isAuthenticated = false;
+    notifyListeners();
+  }
 
   final SalesRepository _repository;
 
@@ -51,6 +75,33 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  void _applyRemoteProfile(UserProfile remote) {
+    _profile = _profile.copyWith(
+      id: remote.id.isNotEmpty ? remote.id : _profile.id,
+      name: remote.name.isNotEmpty ? remote.name : _profile.name,
+      firstName: remote.firstName,
+      lastName: remote.lastName,
+      email: remote.email.isNotEmpty ? remote.email : _profile.email,
+      phone: remote.phone.isNotEmpty ? remote.phone : _profile.phone,
+      role: remote.role.isNotEmpty ? remote.role : _profile.role,
+      department: remote.department,
+      companyName: remote.companyName.isNotEmpty
+          ? remote.companyName
+          : _profile.companyName,
+      isActive: remote.isActive,
+      isStaff: remote.isStaff,
+      isSuperuser: remote.isSuperuser,
+      groups: remote.groups,
+      groupNames: remote.groupNames,
+      client: remote.client,
+      clearClient: remote.client == null,
+      isAdmin: remote.isAdmin,
+      permissions: remote.permissions,
+      avatarUrl: remote.avatarUrl,
+      createdAt: remote.createdAt,
+    );
+  }
+
   /// Fetches the authenticated user object from `GET /auth/users/me/`.
   /// Skips the network call when no JWT access token is present (e.g., demo login).
   Future<bool> loadCurrentUser() async {
@@ -62,30 +113,14 @@ class ProfileProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final remote = await _repository.fetchCurrentUser();
-      _profile = _profile.copyWith(
-        id: remote.id.isNotEmpty ? remote.id : _profile.id,
-        name: remote.name.isNotEmpty ? remote.name : _profile.name,
-        firstName: remote.firstName,
-        lastName: remote.lastName,
-        email: remote.email.isNotEmpty ? remote.email : _profile.email,
-        phone: remote.phone.isNotEmpty ? remote.phone : _profile.phone,
-        role: remote.role.isNotEmpty ? remote.role : _profile.role,
-        companyName: remote.companyName.isNotEmpty
-            ? remote.companyName
-            : _profile.companyName,
-        isActive: remote.isActive,
-        isStaff: remote.isStaff,
-        isSuperuser: remote.isSuperuser,
-        groups: remote.groups,
-        groupNames: remote.groupNames,
-        client: remote.client,
-        clearClient: remote.client == null,
-        isAdmin: remote.isAdmin,
-        permissions: remote.permissions,
-        avatarUrl: remote.avatarUrl,
-      );
+      if (!_repository.hasTokens) {
+        return false;
+      }
+      _applyRemoteProfile(remote);
+      await _repository.persistSessionProfile(_profile);
       AppLogger.i(
-        'ProfileProvider.loadCurrentUser: loaded ${_profile.email} (id=${_profile.id})',
+        'ProfileProvider.loadCurrentUser: loaded ${_profile.email} '
+        '(id=${_profile.id}, role=${_profile.role}, canManageEmployees=${_profile.canManageEmployees})',
       );
       return true;
     } on ApiException catch (e) {
@@ -114,6 +149,21 @@ class ProfileProvider extends ChangeNotifier {
       if (forceAdmin == null) {
         AppLogger.i('ProfileProvider.login: calling JWT login API for ${email.trim()}');
         await _repository.loginWithJwt(email: email, password: password);
+        try {
+          final remote = await _repository.fetchCurrentUser();
+          _applyRemoteProfile(remote);
+          _isAuthenticated = true;
+          await _repository.persistSessionProfile(_profile);
+          AppLogger.i(
+            'ProfileProvider.login: authenticated as ${_profile.email} '
+            '(role=${_profile.role}, canManageEmployees=${_profile.canManageEmployees})',
+          );
+          return true;
+        } catch (e) {
+          AppLogger.w(
+            'ProfileProvider.login: /auth/users/me/ fetch skipped/failed ($e); using fallback profile',
+          );
+        }
       } else {
         AppLogger.i('ProfileProvider.login: Quick Role demo login (forceAdmin=$forceAdmin)');
       }
@@ -128,6 +178,9 @@ class ProfileProvider extends ChangeNotifier {
         permissions: isNonAdminExplicit ? const [] : loaded.permissions,
       );
       _isAuthenticated = true;
+      if (_repository.hasTokens) {
+        await _repository.persistSessionProfile(_profile);
+      }
       AppLogger.i('ProfileProvider.login: authenticated as ${_profile.email}');
       return true;
     } on ApiException catch (e) {
@@ -221,6 +274,9 @@ class ProfileProvider extends ChangeNotifier {
           avatarBytes: profilePictureBytes,
         );
       }
+      if (_repository.hasTokens) {
+        await _repository.persistSessionProfile(_profile);
+      }
       AppLogger.i(
         'ProfileProvider.updateCurrentUserProfile: updated ${_profile.name} (${_profile.phone})',
       );
@@ -241,31 +297,101 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
-  void logout() {
-    _repository.clearAuthTokens();
+  Future<void> logout() async {
+    AppLogger.i('ProfileProvider.logout: removing JWT tokens and signing out');
+    final clearFuture = _repository.clearAuthTokens();
+    _profile = const UserProfile(
+      id: 'usr_001',
+      name: 'Win Web',
+      email: 'win@gmail.com',
+      role: 'Admin',
+      companyName: 'SalesPro',
+      logoText: 'SalesPro',
+      planName: 'Free Plan',
+    );
     _errorMessage = null;
     _profileError = null;
     _isAuthenticated = false;
     notifyListeners();
+    await clearFuture;
   }
 
+  /// Registers a new user via `POST /auth/users/` (public, no auth header).
+  /// Clears any prior login error before returning to [LoginScreen].
   Future<Map<String, dynamic>> registerUser({
     required String email,
     required String password,
     required String phone,
     required String firstName,
     required String lastName,
+  }) async {
+    final trimmedEmail = email.trim();
+    AppLogger.i(
+      'ProfileProvider.registerUser: registering $trimmedEmail',
+    );
+    final response = await _repository.registerUser(
+      email: trimmedEmail,
+      password: password,
+      phone: phone.trim(),
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+    );
+    _errorMessage = null;
+    notifyListeners();
+    return response;
+  }
+
+  Future<RegisterSendOtpResult> sendRegistrationOtp({required String email}) {
+    AppLogger.i(
+      'ProfileProvider.sendRegistrationOtp: sending OTP to ${email.trim()}',
+    );
+    return _repository.sendRegistrationOtp(email: email);
+  }
+
+  Future<VerifyEmailOtpResult> verifyRegistrationOtp({
+    required String email,
+    required String otp,
   }) {
     AppLogger.i(
-      'ProfileProvider.registerUser: registering ${email.trim()}',
+      'ProfileProvider.verifyRegistrationOtp: verifying OTP for ${email.trim()}',
     );
-    return _repository.registerUser(
-      email: email,
+    return _repository.verifyRegistrationOtp(email: email, otp: otp);
+  }
+
+  Future<RegisterEmailStatus> fetchRegistrationEmailStatus({
+    required String email,
+  }) {
+    AppLogger.i(
+      'ProfileProvider.fetchRegistrationEmailStatus: checking ${email.trim()}',
+    );
+    return _repository.fetchRegistrationEmailStatus(email: email);
+  }
+
+  Future<Map<String, dynamic>> completeRegistration({
+    required String contactEmail,
+    required String companyName,
+    required String firstName,
+    required String lastName,
+    required String phone,
+    required String industry,
+    required String password,
+  }) async {
+    final trimmedEmail = contactEmail.trim();
+    AppLogger.i(
+      'ProfileProvider.completeRegistration: registering $trimmedEmail',
+    );
+    final response = await _repository.completeRegistration(
+      contactEmail: trimmedEmail,
+      companyName: companyName.trim(),
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      phone: phone.trim(),
+      industry: industry.trim(),
       password: password,
-      phone: phone,
-      firstName: firstName,
-      lastName: lastName,
     );
+    _errorMessage = null;
+    notifyListeners();
+    return response;
   }
 
   Future<String?> requestPasswordReset({required String email}) {
@@ -275,20 +401,44 @@ class ProfileProvider extends ChangeNotifier {
     return _repository.requestPasswordReset(email: email);
   }
 
+  Future<RegisterSendOtpResult> sendPasswordResetOtp({required String email}) {
+    AppLogger.i(
+      'ProfileProvider.sendPasswordResetOtp: sending reset OTP to ${email.trim()}',
+    );
+    return _repository.sendPasswordResetOtp(email: email);
+  }
+
   Future<String?> confirmPasswordReset({
-    required String uid,
-    required String token,
+    String? uid,
+    String? token,
+    String? email,
+    String? otp,
     required String newPassword,
     required String reNewPassword,
   }) {
-    AppLogger.i(
-      'ProfileProvider.confirmPasswordReset: confirming reset for uid=${uid.trim()}',
-    );
+    AppLogger.i('ProfileProvider.confirmPasswordReset: submitting new password');
     return _repository.confirmPasswordReset(
       uid: uid,
       token: token,
+      email: email,
+      otp: otp,
       newPassword: newPassword,
       reNewPassword: reNewPassword,
+    );
+  }
+
+  Future<String?> confirmPasswordResetOtp({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) {
+    AppLogger.i(
+      'ProfileProvider.confirmPasswordResetOtp: confirming reset for ${email.trim()}',
+    );
+    return _repository.confirmPasswordResetOtp(
+      email: email,
+      otp: otp,
+      newPassword: newPassword,
     );
   }
 
@@ -306,7 +456,7 @@ class ProfileProvider extends ChangeNotifier {
     return _repository.sendEmailOtp(email: email);
   }
 
-  Future<String?> verifyEmailOtp({
+  Future<VerifyEmailOtpResult> verifyEmailOtp({
     required String email,
     required String otp,
   }) {

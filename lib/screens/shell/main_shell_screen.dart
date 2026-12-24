@@ -37,6 +37,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (context.read<SalesRepository>().apiClient.hasTokens) {
+        context.read<ProfileProvider>().loadCurrentUser();
         context.read<DashboardProvider>().loadDashboard();
         context.read<LeadProvider>().loadLeadsData();
       }
@@ -49,13 +50,18 @@ class _MainShellScreenState extends State<MainShellScreen> {
     final canManageEmployees =
         context.watch<ProfileProvider>().profile.canManageEmployees;
 
+    final activeSection = (!canManageEmployees &&
+            nav.currentSection == AppSection.employee)
+        ? AppSection.dashboard
+        : nav.currentSection;
+
     final tabSections = [
       AppSection.dashboard,
       AppSection.leads,
       AppSection.myFollowupHistory,
       if (canManageEmployees) AppSection.employee,
     ];
-    final currentTabPos = tabSections.indexOf(nav.currentSection);
+    final currentTabPos = tabSections.indexOf(activeSection);
     final selectedTabIndex =
         currentTabPos >= 0 ? currentTabPos : tabSections.length;
 
@@ -72,7 +78,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         drawer: const AppDrawer(),
         body: SafeArea(
           top: false,
-          child: _buildBody(context, nav.currentSection),
+          child: _buildBody(context, activeSection),
         ),
         bottomNavigationBar: Container(
           decoration: BoxDecoration(

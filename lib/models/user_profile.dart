@@ -45,6 +45,7 @@ class UserProfile {
     this.avatarUrl,
     this.avatarBytes,
     this.planName = 'Starter Plan',
+    this.createdAt,
     this.pendingUpdate,
   });
 
@@ -70,16 +71,63 @@ class UserProfile {
   final String? avatarUrl;
   final Uint8List? avatarBytes;
   final String planName;
+  final DateTime? createdAt;
   final PendingProfileUpdate? pendingUpdate;
 
-  /// True when the signed-in user has Admin access to manage employees.
+  /// Returns `true` when [role] represents an Admin or Team Lead role.
+  static bool isEmployeeManagerRole(String role) {
+    final normalized = role
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ');
+    if (normalized.isEmpty) return false;
+    return normalized == 'admin' ||
+        normalized == 'super admin' ||
+        normalized == 'superadmin' ||
+        normalized == 'team lead' ||
+        normalized == 'teamlead' ||
+        normalized == 'tl' ||
+        normalized.contains('admin') ||
+        normalized.contains('team lead') ||
+        normalized.contains('teamlead');
+  }
+
+  /// True when the signed-in user's role is Admin or Team Lead (or has
+  /// explicit employee-management access) to show the Employee bottom tab.
   bool get canManageEmployees =>
       isAdmin ||
       isSuperuser ||
-      isStaff ||
-      role.toLowerCase() == 'admin' ||
+      isEmployeeManagerRole(role) ||
       permissions.contains('manage_employees') ||
-      groupNames.any((g) => g.toLowerCase().contains('admin'));
+      groupNames.any(isEmployeeManagerRole);
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'name': name,
+      'first_name': firstName,
+      'last_name': lastName,
+      'email': email,
+      'phone': phone,
+      'role': role,
+      'department': department,
+      'company_name': companyName,
+      'logo_text': logoText,
+      'is_active': isActive,
+      'is_staff': isStaff,
+      'is_superuser': isSuperuser,
+      'groups': groups,
+      'group_names': groupNames,
+      if (client != null) 'client': client,
+      'is_admin': isAdmin,
+      'permissions': permissions,
+      if (logoAssetPath != null) 'logo_asset_path': logoAssetPath,
+      if (avatarUrl != null) 'profile_picture': avatarUrl,
+      'plan_name': planName,
+      if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
+    };
+  }
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     final firstName = (json['first_name'] ?? '').toString().trim();
@@ -144,14 +192,17 @@ class UserProfile {
             ? groupNames.first
             : (isSuperuser
                 ? 'Super Admin'
-                : (isStaff ? 'Admin' : 'Employee')));
+                : (isStaff ? 'Admin' : 'Staff')));
+
+    final hasExplicitManagerRole = explicitRole.isNotEmpty
+        ? isEmployeeManagerRole(explicitRole)
+        : (isStaff || groupNames.any(isEmployeeManagerRole));
 
     final isAdminFlag = json['is_admin'] == true ||
         json['isAdmin'] == true ||
         isSuperuser ||
-        isStaff ||
-        role.toLowerCase() == 'admin' ||
-        groupNames.any((g) => g.toLowerCase().contains('admin'));
+        hasExplicitManagerRole ||
+        groupNames.any(isEmployeeManagerRole);
 
     final rawPerms = json['permissions'];
     final perms = rawPerms is List
@@ -193,6 +244,7 @@ class UserProfile {
       logoAssetPath: json['logo_asset_path']?.toString(),
       avatarUrl: avatarUrl,
       planName: (json['plan_name'] ?? 'Active Business Plan').toString(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()),
     );
   }
 
@@ -221,6 +273,7 @@ class UserProfile {
     Uint8List? avatarBytes,
     bool clearAvatar = false,
     String? planName,
+    DateTime? createdAt,
     PendingProfileUpdate? pendingUpdate,
     bool clearPendingUpdate = false,
   }) {
@@ -247,6 +300,7 @@ class UserProfile {
       avatarUrl: clearAvatar ? null : (avatarUrl ?? this.avatarUrl),
       avatarBytes: clearAvatar ? null : (avatarBytes ?? this.avatarBytes),
       planName: planName ?? this.planName,
+      createdAt: createdAt ?? this.createdAt,
       pendingUpdate: clearPendingUpdate
           ? null
           : (pendingUpdate ?? this.pendingUpdate),

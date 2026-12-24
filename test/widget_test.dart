@@ -12,11 +12,13 @@ import 'package:freight_engage_global_network/models/lead_model.dart';
 import 'package:freight_engage_global_network/models/user_profile.dart';
 import 'package:freight_engage_global_network/providers/profile_provider.dart';
 import 'package:freight_engage_global_network/services/api_client.dart';
+import 'package:freight_engage_global_network/services/auth_session_storage.dart';
 import 'package:freight_engage_global_network/services/sales_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _NonAdminSalesRepository extends SalesRepository {
   @override
@@ -314,7 +316,13 @@ void main() {
         find.widgetWithText(TextFormField, 'Last name *'),
         'Sharma',
       );
+      await tester.scrollUntilVisible(
+        find.text('Save Changes'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Save Changes'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
       expect(find.text('Priya Sharma'), findsOneWidget);
@@ -549,7 +557,13 @@ void main() {
         find.widgetWithText(TextFormField, 'Enter remarks'),
         'Updated quote sent via email',
       );
+      await tester.scrollUntilVisible(
+        find.text('Save Changes'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Save Changes'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Updated quote sent via email'), findsOneWidget);
@@ -667,9 +681,12 @@ void main() {
       await tester.pumpWidget(SalesApp(repository: repo));
       await tester.pumpAndSettle();
 
-      // App starts on LoginScreen
+      // App starts on LoginScreen without Admin/Staff quick login buttons
       expect(find.text('Welcome Back'), findsOneWidget);
       expect(find.text('Sign In'), findsOneWidget);
+      expect(find.text('Quick Role Login'), findsNothing);
+      expect(find.text('Admin Login'), findsNothing);
+      expect(find.text('Staff Login'), findsNothing);
       await tester.tap(find.text('Sign In'));
       await tester.pumpAndSettle();
 
@@ -743,11 +760,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('My Profile'), findsOneWidget);
       expect(find.text('My Details'), findsOneWidget);
-      expect(find.text('Upload Photo'), findsOneWidget);
+      expect(find.text('Upload Photo'), findsNothing);
+      expect(find.text('Change Photo'), findsNothing);
 
       // Edit Profile -> update First Name & Phone via multipart PATCH /auth/users/me/
       await tester.tap(find.text('Edit Profile'));
       await tester.pumpAndSettle();
+      expect(find.text('Select Picture'), findsOneWidget);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Enter first name'),
         'John',
@@ -756,11 +775,17 @@ void main() {
         find.widgetWithText(TextFormField, 'Enter phone number'),
         '9999999999',
       );
+      await tester.scrollUntilVisible(
+        find.text('Save Changes'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Save Changes'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
       expect(find.text('Profile updated successfully'), findsOneWidget);
-      expect(find.text('John'), findsOneWidget);
+      expect(find.text('John Web'), findsWidgets);
       expect(find.text('9999999999'), findsOneWidget);
 
       // Dismiss SnackBar, scroll down to Sign Out and log out
@@ -1178,13 +1203,14 @@ void main() {
   );
 
   testWidgets(
-    'Reset Password calls POST /auth/users/reset_password/ and verifies OTP via POST /verify-email-otp/',
+    'Reset Password sends OTP via POST /auth/users/reset_password/, confirms reset via POST /password-reset/confirm/, and returns to LoginScreen',
     (WidgetTester tester) async {
-      var resetRequestCount = 0;
-      var verifyRequestCount = 0;
+      var sendOtpCount = 0;
+      var confirmCount = 0;
       String? lastAuthHeader;
       String? lastEmail;
       String? lastOtp;
+      Map<String, dynamic>? lastConfirmBody;
 
       final apiClient = ApiClient(
         client: MockClient((request) async {
@@ -1195,7 +1221,7 @@ void main() {
           if (request.url.toString() ==
               'https://crm.freightengage.com/auth/users/reset_password/') {
             lastEmail = body['email'] as String?;
-            resetRequestCount++;
+            sendOtpCount++;
             if (lastEmail == 'missing@example.com') {
               return http.Response(
                 jsonEncode({
@@ -1204,25 +1230,30 @@ void main() {
                 400,
               );
             }
-            // Standard Djoser reset_password response is 204 No Content
-            return http.Response('', 204);
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'OTP sent to your email.',
+                'email': lastEmail,
+                'expires_in_seconds': 600,
+              }),
+              200,
+            );
           }
 
           if (request.url.toString() ==
-              'https://crm.freightengage.com/verify-email-otp/') {
+              'https://crm.freightengage.com/password-reset/confirm/') {
             lastEmail = body['email'] as String?;
             lastOtp = body['otp'] as String?;
-            verifyRequestCount++;
+            lastConfirmBody = body;
+            confirmCount++;
             if (lastOtp != '123456') {
               return http.Response(
                 jsonEncode({'detail': 'Invalid or expired OTP.'}),
                 400,
               );
             }
-            return http.Response(
-              jsonEncode({'detail': 'OTP verified successfully.'}),
-              200,
-            );
+            return http.Response('', 204);
           }
 
           return http.Response('Not found', 404);
@@ -1244,7 +1275,11 @@ void main() {
       await tester.tap(find.text('Reset Password'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Reset Password Request'), findsOneWidget);
+      // No "Have Reset UID & Token?" link
+      expect(
+        find.text('Have Reset UID & Token? Set New Password'),
+        findsNothing,
+      );
       // Pre-filled with login screen email
       expect(find.text('win@gmail.com'), findsOneWidget);
 
@@ -1253,48 +1288,51 @@ void main() {
         find.widgetWithText(TextFormField, 'Enter your registered email'),
         'not-an-email',
       );
-      await tester.tap(find.text('Send Reset Request'));
+      await tester.tap(find.text('Send Reset OTP'));
       await tester.pumpAndSettle();
       expect(find.text('Enter a valid email address'), findsOneWidget);
-      expect(resetRequestCount, 0);
+      expect(sendOtpCount, 0);
 
       // Server error check
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Enter your registered email'),
         'missing@example.com',
       );
-      await tester.tap(find.text('Send Reset Request'));
+      await tester.tap(find.text('Send Reset OTP'));
       await tester.pumpAndSettle();
-      expect(resetRequestCount, 1);
+      expect(sendOtpCount, 1);
       expect(lastAuthHeader, isNull);
       expect(
         find.text('User with given email does not exist.'),
         findsOneWidget,
       );
 
-      // Successful reset request (204 No Content) -> Verify Your Email (OTP step)
+      // Successful Send Reset OTP -> Verify Your Email (OTP step)
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Enter your registered email'),
         'client@example.com',
       );
-      await tester.tap(find.text('Send Reset Request'));
+      await tester.tap(find.text('Send Reset OTP'));
       await tester.pumpAndSettle();
 
-      expect(resetRequestCount, 2);
+      expect(sendOtpCount, 2);
       expect(lastEmail, 'client@example.com');
       expect(lastAuthHeader, isNull);
-      expect(find.text('Verify Your Email'), findsOneWidget);
+      expect(find.text('Set New Password'), findsOneWidget);
       expect(find.text('client@example.com'), findsOneWidget);
-
-      // Resend email calls reset API again
-      await tester.tap(find.text('Resend Reset Email'));
-      await tester.pumpAndSettle();
-      expect(resetRequestCount, 3);
+      expect(find.text('Expires in 10:00'), findsOneWidget);
       expect(
-        find.text('Reset email resent to client@example.com'),
-        findsOneWidget,
+        find.text('Have Reset UID & Token? Set New Password'),
+        findsNothing,
       );
-      ScaffoldMessenger.of(tester.element(find.text('Verify OTP')))
+
+      // Resend OTP calls /auth/users/reset_password/ again
+      await tester.ensureVisible(find.text('Resend OTP'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resend OTP'));
+      await tester.pumpAndSettle();
+      expect(sendOtpCount, 3);
+      ScaffoldMessenger.of(tester.element(find.text('Submit')))
           .clearSnackBars();
       await tester.pumpAndSettle();
 
@@ -1303,41 +1341,71 @@ void main() {
         find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
         '123',
       );
-      await tester.tap(find.text('Verify OTP'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter new password'),
+        'NewPassword123',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Re-enter new password'),
+        'NewPassword123',
+      );
+      await tester.ensureVisible(find.text('Submit'));
+      await tester.tap(find.text('Submit'));
       await tester.pumpAndSettle();
       expect(find.text('Enter a valid 6-digit OTP'), findsOneWidget);
-      expect(verifyRequestCount, 0);
+      expect(confirmCount, 0);
 
-      // Wrong OTP shows API error
+      // Mismatch validation on new_password & re_new_password
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
         '000000',
       );
-      await tester.tap(find.text('Verify OTP'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Re-enter new password'),
+        'Mismatch123',
+      );
+      await tester.ensureVisible(find.text('Submit'));
+      await tester.tap(find.text('Submit'));
       await tester.pumpAndSettle();
-      expect(verifyRequestCount, 1);
+      expect(find.text('Passwords do not match'), findsOneWidget);
+      expect(confirmCount, 0);
+
+      // Wrong OTP shows API error from POST /password-reset/confirm/
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Re-enter new password'),
+        'NewPassword123',
+      );
+      await tester.ensureVisible(find.text('Submit'));
+      await tester.tap(find.text('Submit'));
+      await tester.pumpAndSettle();
+      expect(confirmCount, 1);
       expect(lastEmail, 'client@example.com');
       expect(lastOtp, '000000');
       expect(lastAuthHeader, isNull);
       expect(find.text('Invalid or expired OTP.'), findsOneWidget);
 
-      // Correct OTP verifies successfully
+      // Valid OTP & password resets password via POST /password-reset/confirm/ and returns to LoginScreen
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
         '123456',
       );
-      await tester.tap(find.text('Verify OTP'));
+      await tester.ensureVisible(find.text('Submit'));
+      await tester.tap(find.text('Submit'));
       await tester.pumpAndSettle();
-      expect(verifyRequestCount, 2);
-      expect(lastEmail, 'client@example.com');
-      expect(lastOtp, '123456');
-      expect(find.text('Email Verified'), findsOneWidget);
-      expect(find.text('OTP verified successfully.'), findsOneWidget);
 
-      // Return to LoginScreen
-      await tester.tap(find.text('Back to Login'));
-      await tester.pumpAndSettle();
+      expect(confirmCount, 2);
+      expect(lastAuthHeader, isNull);
+      expect(lastConfirmBody, {
+        'email': 'client@example.com',
+        'otp': '123456',
+        'new_password': 'NewPassword123',
+      });
       expect(find.text('Welcome Back'), findsOneWidget);
+      expect(
+        find.text('Password reset successful. Please sign in.'),
+        findsOneWidget,
+      );
+      expect(find.text('client@example.com'), findsOneWidget);
     },
   );
 
@@ -1533,13 +1601,27 @@ void main() {
 
       expect(authHeader, 'Bearer me_access_token');
       expect(find.text('Arun Kumar'), findsWidgets);
-      expect(find.text('Arun'), findsOneWidget);
-      expect(find.text('Kumar'), findsOneWidget);
-      expect(find.text('arun@freightengage.com'), findsOneWidget);
+      expect(find.text('arun@freightengage.com'), findsWidgets);
       expect(find.text('+91 98765 43210'), findsOneWidget);
+      expect(find.text('Admin'), findsWidgets);
       expect(find.text('Active'), findsOneWidget);
-      expect(find.text('Admin, Sales'), findsOneWidget);
-      expect(find.text('FreightEngage Pvt Ltd'), findsWidgets);
+      // Hidden elements per Profile layout rules: no Refresh/More/Settings icons, no Client ID
+      expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+      expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
+      expect(find.byIcon(Icons.settings_rounded), findsNothing);
+      expect(find.text('FreightEngage Pvt Ltd'), findsNothing);
+      expect(find.text('Client'), findsNothing);
+      // My Plan & Payment are positioned below My Details
+      final myDetailsY = tester.getTopLeft(find.text('My Details')).dy;
+      await tester.scrollUntilVisible(
+        find.text('My Plan'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        tester.getTopLeft(find.text('My Plan')).dy,
+        greaterThan(myDetailsY),
+      );
 
       final ctx = tester.element(find.text('My Profile'));
       final profile = ctx.read<ProfileProvider>().profile;
@@ -1676,7 +1758,13 @@ void main() {
         find.widgetWithText(TextFormField, 'Enter phone number'),
         '9999999999',
       );
+      await tester.scrollUntilVisible(
+        find.text('Save Changes'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Save Changes'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
 
@@ -1693,49 +1781,144 @@ void main() {
   );
 
   testWidgets(
-    'Register screen calls POST /auth/users/ without auth header and pre-fills email on LoginScreen',
+    'Register screen checks email status, sends/verifies OTP via /register/* APIs, completes registration via POST /register/complete/, and signs in',
     (WidgetTester tester) async {
-      var requestCount = 0;
+      var emailStatusCount = 0;
+      var sendOtpCount = 0;
+      var verifyOtpCount = 0;
+      var registerCount = 0;
+      var loginCount = 0;
       String? lastAuthHeader;
-      Map<String, dynamic>? lastBody;
+      Map<String, dynamic>? lastRegisterBody;
 
       final apiClient = ApiClient(
         client: MockClient((request) async {
-          expect(request.method, 'POST');
-          expect(
-            request.url.toString(),
-            'https://crm.freightengage.com/auth/users/',
-          );
-          lastAuthHeader = request.headers['Authorization'];
-          lastBody = jsonDecode(request.body) as Map<String, dynamic>;
-          requestCount++;
-          if (lastBody!['email'] == 'exists@example.com') {
+          if (request.url.path == '/register/email-status/') {
+            expect(request.method, 'GET');
+            lastAuthHeader = request.headers['Authorization'];
+            emailStatusCount++;
+            final email = request.url.queryParameters['email'];
+            if (email == 'already@example.com') {
+              return http.Response(
+                jsonEncode({
+                  'status': 'success',
+                  'message': 'This email is already registered.',
+                  'email': email,
+                  'already_registered': true,
+                  'otp_pending': false,
+                  'verified_ready_to_register': false,
+                }),
+                200,
+              );
+            }
+            if (email == 'exists@example.com') {
+              return http.Response('Gateway timeout', 504);
+            }
             return http.Response(
               jsonEncode({
-                'email': ['user with this email already exists.'],
+                'status': 'success',
+                'message': 'Complete OTP verification first.',
+                'email': email,
+                'already_registered': false,
+                'otp_pending': false,
+                'verified_ready_to_register': false,
               }),
-              400,
+              200,
             );
           }
-          return http.Response(
-            jsonEncode({
-              'id': 1,
-              'email': lastBody!['email'],
-              'first_name': lastBody!['first_name'],
-            }),
-            201,
-          );
+          if (request.url.path == '/register/send-otp/') {
+            expect(request.method, 'POST');
+            lastAuthHeader = request.headers['Authorization'];
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            sendOtpCount++;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'OTP sent to your email.',
+                'email': body['email'],
+                'expires_in_seconds': 600,
+              }),
+              200,
+            );
+          }
+          if (request.url.path == '/register/verify-otp/') {
+            expect(request.method, 'POST');
+            lastAuthHeader = request.headers['Authorization'];
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            verifyOtpCount++;
+            if (body['otp'] != '123456') {
+              return http.Response(
+                jsonEncode({'detail': 'Invalid OTP'}),
+                400,
+              );
+            }
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'Email verified. You can complete registration.',
+                'email': body['email'],
+                'email_verified_for_registration': true,
+                'complete_within_seconds': 1800,
+              }),
+              200,
+            );
+          }
+          if (request.url.path == '/register/complete/') {
+            expect(request.method, 'POST');
+            lastAuthHeader = request.headers['Authorization'];
+            lastRegisterBody = jsonDecode(request.body) as Map<String, dynamic>;
+            registerCount++;
+            if (lastRegisterBody!['contact_email'] == 'exists@example.com') {
+              return http.Response(
+                jsonEncode({
+                  'contact_email': ['user with this email already exists.'],
+                }),
+                400,
+              );
+            }
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'Account created successfully. Please sign in.',
+                'id': 9,
+                'email': lastRegisterBody!['contact_email'],
+                'first_name': lastRegisterBody!['first_name'],
+              }),
+              201,
+            );
+          }
+          if (request.url.path == '/auth/jwt/create/') {
+            expect(request.method, 'POST');
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            expect(body['email'], 'user@example.com');
+            expect(body['password'], 'SecurePass123!');
+            loginCount++;
+            return http.Response(
+              jsonEncode({
+                'access': 'reg_jwt_access_token',
+                'refresh': 'reg_jwt_refresh_token',
+              }),
+              200,
+            );
+          }
+          if (request.url.path == '/leads/') {
+            expect(
+              request.headers['Authorization'],
+              'Bearer reg_jwt_access_token',
+            );
+            return http.Response('[]', 200);
+          }
+          return http.Response('Not found', 404);
         }),
       );
+      final repo = SalesRepository(apiClient: apiClient);
 
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        SalesApp(repository: SalesRepository(apiClient: apiClient)),
-      );
+      await tester.pumpWidget(SalesApp(repository: repo));
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(
@@ -1745,10 +1928,28 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Register'), findsOneWidget);
+      // Before OTP verification: OTP, Company Name, Industry, Mobile, Password, and Create Account are hidden
+      expect(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        findsNothing,
+      );
+      expect(
+        find.widgetWithText(TextFormField, 'Enter company name'),
+        findsNothing,
+      );
+      expect(
+        find.widgetWithText(TextFormField, 'Enter phone number'),
+        findsNothing,
+      );
+      expect(
+        find.widgetWithText(ElevatedButton, 'Create Account'),
+        findsNothing,
+      );
 
+      // Step 0: already_registered=true from /register/email-status/ blocks OTP send
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Enter first name'),
-        'John',
+        'Jane',
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Enter last name'),
@@ -1756,16 +1957,69 @@ void main() {
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Enter your email'),
+        'already@example.com',
+      );
+      await tester.ensureVisible(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      expect(emailStatusCount, 1);
+      expect(sendOtpCount, 0);
+      expect(find.text('This email is already registered.'), findsOneWidget);
+
+      // Step 1: Enter unregistered Email -> Send OTP (#9 email-status -> #7 send-otp)
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your email'),
         'exists@example.com',
+      );
+
+      await tester.ensureVisible(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      expect(emailStatusCount, 2);
+      expect(sendOtpCount, 1);
+      expect(lastAuthHeader, isNull);
+      expect(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        findsOneWidget,
+      );
+      expect(find.text('Expires in 10:00'), findsOneWidget);
+
+      // Step 2: Enter OTP -> Verify OTP (#8 verify-otp)
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        '123456',
+      );
+      await tester.ensureVisible(find.text('Verify OTP'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Verify OTP'));
+      await tester.pumpAndSettle();
+      expect(verifyOtpCount, 1);
+      expect(
+        find.text('Email verified. You can complete registration.'),
+        findsWidgets,
+      );
+      expect(find.text('Complete registration within 30:00'), findsOneWidget);
+
+      // Step 3: Company, Industry, Mobile, Password + Create Account now revealed
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter company name'),
+        'Acme Logistics',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter industry (e.g. Freight)'),
+        'Freight',
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Enter phone number'),
-        '9999999999',
+        '9876543210',
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Create a password'),
-        'Password123',
+        'SecurePass123!',
       );
+
       await tester.ensureVisible(
         find.widgetWithText(ElevatedButton, 'Create Account'),
       );
@@ -1773,14 +2027,55 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Create Account'));
       await tester.pumpAndSettle();
 
-      expect(requestCount, 1);
+      expect(registerCount, 1);
       expect(lastAuthHeader, isNull);
       expect(find.text('user with this email already exists.'), findsOneWidget);
 
+      // Retry with new email: reset OTP -> Send OTP -> Verify OTP -> Complete -> LoginScreen
+      await tester.ensureVisible(
+        find.widgetWithText(TextFormField, 'Enter your email'),
+      );
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Enter your email'),
         'user@example.com',
       );
+      await tester.pumpAndSettle();
+      expect(find.text('Send OTP'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      expect(emailStatusCount, 3);
+      expect(sendOtpCount, 2);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        '123456',
+      );
+      await tester.ensureVisible(find.text('Verify OTP'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Verify OTP'));
+      await tester.pumpAndSettle();
+      expect(verifyOtpCount, 2);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter company name'),
+        'Acme Logistics',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter industry (e.g. Freight)'),
+        'Freight',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter phone number'),
+        '9876543210',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Create a password'),
+        'SecurePass123!',
+      );
       await tester.ensureVisible(
         find.widgetWithText(ElevatedButton, 'Create Account'),
       );
@@ -1788,152 +2083,85 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Create Account'));
       await tester.pumpAndSettle();
 
-      expect(requestCount, 2);
-      expect(lastAuthHeader, isNull);
-      expect(lastBody, {
-        'email': 'user@example.com',
-        'password': 'Password123',
-        'phone': '9999999999',
-        'first_name': 'John',
+      expect(registerCount, 2);
+      expect(loginCount, 0);
+      expect(lastRegisterBody, {
+        'contact_email': 'user@example.com',
+        'company_name': 'Acme Logistics',
+        'first_name': 'Jane',
         'last_name': 'Doe',
+        'phone': '9876543210',
+        'industry': 'Freight',
+        'password': 'SecurePass123!',
       });
+
+      // Lands back on LoginScreen with email pre-filled & password cleared
       expect(find.text('Welcome Back'), findsOneWidget);
       expect(
         find.text('Account created successfully. Please sign in.'),
         findsOneWidget,
       );
       expect(find.text('user@example.com'), findsOneWidget);
+      expect(repo.accessToken, isNull);
+
+      // Step 4: Enter registered password on LoginScreen & Sign In -> logs in and saves tokens
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your password'),
+        'SecurePass123!',
+      );
+      await tester.tap(find.text('Sign In'));
+      await tester.pumpAndSettle();
+
+      expect(loginCount, 1);
+      expect(repo.accessToken, 'reg_jwt_access_token');
+      expect(repo.refreshToken, 'reg_jwt_refresh_token');
+      expect(
+        repo.authHeaders['Authorization'],
+        'Bearer reg_jwt_access_token',
+      );
+      expect(find.text('Dashboard Overview'), findsOneWidget);
     },
   );
 
   testWidgets(
-    'Reset password confirm calls POST /auth/users/reset_password_confirm/ without auth header',
+    'Reset password OTP flow handles server error on POST /password-reset/confirm/ and pops to LoginScreen on success',
     (WidgetTester tester) async {
-      var requestCount = 0;
+      var confirmCount = 0;
       String? lastAuthHeader;
-      Map<String, dynamic>? lastBody;
-
-      final apiClient = ApiClient(
-        client: MockClient((request) async {
-          expect(request.method, 'POST');
-          expect(
-            request.url.toString(),
-            'https://crm.freightengage.com/auth/users/reset_password_confirm/',
-          );
-          lastAuthHeader = request.headers['Authorization'];
-          lastBody = jsonDecode(request.body) as Map<String, dynamic>;
-          requestCount++;
-          if (lastBody!['token'] == 'bad-token') {
-            return http.Response(
-              jsonEncode({'token': ['Invalid token for given user.']}),
-              400,
-            );
-          }
-          return http.Response('', 204);
-        }),
-      );
-
-      tester.view.physicalSize = const Size(360, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      await tester.pumpWidget(
-        SalesApp(repository: SalesRepository(apiClient: apiClient)),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Reset Password'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.text('Have Reset UID & Token? Set New Password'),
-      );
-      await tester.tap(find.text('Have Reset UID & Token? Set New Password'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Set New Password'), findsOneWidget);
-
-      // Mismatch validation
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Enter reset UID'),
-        'Mg',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Enter reset token'),
-        'bad-token',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Enter new password'),
-        'NewPassword123',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Re-enter new password'),
-        'Mismatch123',
-      );
-      await tester.ensureVisible(find.text('Confirm Password Reset'));
-      await tester.tap(find.text('Confirm Password Reset'));
-      await tester.pumpAndSettle();
-      expect(find.text('Passwords do not match'), findsOneWidget);
-      expect(requestCount, 0);
-
-      // Server 400 error
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Re-enter new password'),
-        'NewPassword123',
-      );
-      await tester.ensureVisible(find.text('Confirm Password Reset'));
-      await tester.tap(find.text('Confirm Password Reset'));
-      await tester.pumpAndSettle();
-      expect(requestCount, 1);
-      expect(lastAuthHeader, isNull);
-      expect(find.text('Invalid token for given user.'), findsOneWidget);
-
-      // Success 204
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Enter reset token'),
-        'valid-token-123',
-      );
-      await tester.ensureVisible(find.text('Confirm Password Reset'));
-      await tester.tap(find.text('Confirm Password Reset'));
-      await tester.pumpAndSettle();
-
-      expect(requestCount, 2);
-      expect(lastAuthHeader, isNull);
-      expect(lastBody, {
-        'uid': 'Mg',
-        'token': 'valid-token-123',
-        'new_password': 'NewPassword123',
-        're_new_password': 'NewPassword123',
-      });
-      expect(find.text('Password Reset Complete'), findsOneWidget);
-
-      await tester.tap(find.text('Back to Login'));
-      await tester.pumpAndSettle();
-      expect(find.text('Welcome Back'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'Send Email OTP calls POST /send-email-otp/ without auth header and shows server message',
-    (WidgetTester tester) async {
-      var sendOtpCount = 0;
-      String? lastAuthHeader;
-      Map<String, dynamic>? lastBody;
+      Map<String, dynamic>? lastConfirmBody;
 
       final apiClient = ApiClient(
         client: MockClient((request) async {
           expect(request.method, 'POST');
           lastAuthHeader = request.headers['Authorization'];
-          lastBody = jsonDecode(request.body) as Map<String, dynamic>;
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
           if (request.url.toString() ==
               'https://crm.freightengage.com/auth/users/reset_password/') {
-            return http.Response('', 204);
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'OTP sent to your email.',
+                'email': body['email'],
+                'expires_in_seconds': 600,
+              }),
+              200,
+            );
           }
           if (request.url.toString() ==
-              'https://crm.freightengage.com/send-email-otp/') {
-            sendOtpCount++;
+              'https://crm.freightengage.com/password-reset/confirm/') {
+            lastConfirmBody = body;
+            confirmCount++;
+            if (lastConfirmBody!['new_password'] == 'Weak1') {
+              return http.Response(
+                jsonEncode({'new_password': ['This password is too short.']}),
+                400,
+              );
+            }
             return http.Response(
-              jsonEncode({'message': 'OTP sent successfully'}),
+              jsonEncode({
+                'status': 'success',
+                'message': 'Password reset successful. Please sign in.',
+              }),
               200,
             );
           }
@@ -1957,17 +2185,52 @@ void main() {
         find.widgetWithText(TextFormField, 'Enter your registered email'),
         'client@example.com',
       );
-      await tester.tap(find.text('Send Reset Request'));
+      await tester.tap(find.text('Send Reset OTP'));
       await tester.pumpAndSettle();
+      expect(find.text('OTP sent to your email.'), findsWidgets);
+      expect(find.text('Set New Password'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Send Email OTP'));
-      await tester.tap(find.text('Send Email OTP'));
+      // Server 400 error check
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        '654321',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter new password'),
+        'Weak1',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Re-enter new password'),
+        'Weak1',
+      );
+      await tester.ensureVisible(find.text('Submit'));
+      await tester.tap(find.text('Submit'));
       await tester.pumpAndSettle();
-
-      expect(sendOtpCount, 1);
+      expect(confirmCount, 1);
       expect(lastAuthHeader, isNull);
-      expect(lastBody, {'email': 'client@example.com'});
-      expect(find.text('OTP sent successfully'), findsOneWidget);
+      expect(find.text('This password is too short.'), findsOneWidget);
+
+      // Valid submit pops back to LoginScreen
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter new password'),
+        'NewPassword123',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Re-enter new password'),
+        'NewPassword123',
+      );
+      await tester.ensureVisible(find.text('Submit'));
+      await tester.tap(find.text('Submit'));
+      await tester.pumpAndSettle();
+
+      expect(confirmCount, 2);
+      expect(lastAuthHeader, isNull);
+      expect(lastConfirmBody, {
+        'email': 'client@example.com',
+        'otp': '654321',
+        'new_password': 'NewPassword123',
+      });
+      expect(find.text('Welcome Back'), findsOneWidget);
     },
   );
 
@@ -2027,30 +2290,26 @@ void main() {
       await tester.tap(find.text("Don't have an account? Create Account"));
       await tester.pumpAndSettle();
 
-      // Existing registered email
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Enter your email'),
-        'client@example.com',
-      );
-      await tester.tap(find.text('Check'));
-      await tester.pumpAndSettle();
+      // Register screen no longer displays inline Check button
+      expect(find.text('Check'), findsNothing);
 
+      // Service-level Check Email API still calls GET /check-email/?email=... without auth header
+      final existingStatus = await apiClient.checkEmailStatus(
+        email: 'client@example.com',
+      );
       expect(callCount, 1);
       expect(lastAuthHeader, isNull);
       expect(lastEmailQuery, 'client@example.com');
-      expect(find.text('Email already registered'), findsOneWidget);
+      expect(existingStatus.exists, isTrue);
+      expect(existingStatus.isVerified, isTrue);
 
-      // Available email
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Enter your email'),
-        'new@example.com',
+      final availableStatus = await apiClient.checkEmailStatus(
+        email: 'new@example.com',
       );
-      await tester.tap(find.text('Check'));
-      await tester.pumpAndSettle();
-
       expect(callCount, 2);
       expect(lastEmailQuery, 'new@example.com');
-      expect(find.text('Email is available'), findsOneWidget);
+      expect(availableStatus.exists, isFalse);
+      expect(availableStatus.allowed, isTrue);
     },
   );
 
@@ -3301,6 +3560,449 @@ void main() {
       );
       expect(find.text('Gamma Qualified Cargo'), findsOneWidget);
       expect(find.text('Omega Won Marine'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Login fetches /auth/users/me/ and shows Employee tab only for Admin or Team Lead',
+    (tester) async {
+      var activeRole = 'Staff';
+      var meCallCount = 0;
+
+      final mockClient = MockClient((request) async {
+        if (request.url.path == '/auth/jwt/create/') {
+          return http.Response(
+            jsonEncode({'access': 'role_tok_1', 'refresh': 'role_ref_1'}),
+            200,
+          );
+        }
+        if (request.url.path == '/auth/users/me/') {
+          meCallCount++;
+          expect(request.method, 'GET');
+          expect(request.headers['Authorization'], 'Bearer role_tok_1');
+          return http.Response(
+            jsonEncode({
+              'id': 8,
+              'email': 'chithika@mpconsol.co.in',
+              'phone': '9632587510',
+              'first_name': 'Chithika',
+              'last_name': 's',
+              'profile_picture': null,
+              'is_active': true,
+              'is_staff': false,
+              'is_superuser': false,
+              'role': activeRole,
+              'created_at': '2026-12-22T10:55:17.315017Z',
+              'group_names': [],
+              'client': 3,
+            }),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // 1. Staff role -> hides Employee from bottom NavigationBar
+      final staffRepo = SalesRepository(apiClient: ApiClient(client: mockClient));
+      await tester.pumpWidget(
+        SalesApp(key: UniqueKey(), repository: staffRepo),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'chithika@mpconsol.co.in',
+      );
+      await tester.enterText(find.byType(TextFormField).at(1), 'Secret123');
+      await tester.tap(find.text('Sign In'));
+      await tester.pumpAndSettle();
+
+      expect(meCallCount, greaterThanOrEqualTo(1));
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Employee'),
+        ),
+        findsNothing,
+      );
+
+      // 2. Team Lead role -> shows Employee in bottom NavigationBar
+      activeRole = 'Team Lead';
+      final tlRepo = SalesRepository(apiClient: ApiClient(client: mockClient));
+      await tlRepo.loginWithJwt(
+        email: 'tl@mpconsol.co.in',
+        password: 'Secret123',
+      );
+      await tester.pumpWidget(
+        SalesApp(
+          key: UniqueKey(),
+          repository: tlRepo,
+          initialAuthenticated: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Employee'),
+        ),
+        findsOneWidget,
+      );
+
+      // 3. Admin role -> shows Employee in bottom NavigationBar
+      activeRole = 'Admin';
+      final adminRepo = SalesRepository(apiClient: ApiClient(client: mockClient));
+      await adminRepo.loginWithJwt(
+        email: 'admin@mpconsol.co.in',
+        password: 'Secret123',
+      );
+      await tester.pumpWidget(
+        SalesApp(
+          key: UniqueKey(),
+          repository: adminRepo,
+          initialAuthenticated: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Employee'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Register screen enforces expires_in_seconds & complete_within_seconds windows and requires Resend OTP on expiry',
+    (WidgetTester tester) async {
+      var sendOtpCount = 0;
+      var verifyOtpCount = 0;
+      var otpExpireSeconds = 2;
+      var completeWithinSeconds = 2;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          if (request.url.path == '/register/email-status/') {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'Complete OTP verification first.',
+                'email': 'developer5win@gmail.com',
+                'already_registered': false,
+                'otp_pending': false,
+                'verified_ready_to_register': false,
+              }),
+              200,
+            );
+          }
+          if (request.url.path == '/register/send-otp/') {
+            sendOtpCount++;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'OTP sent to your email.',
+                'email': 'developer5win@gmail.com',
+                'expires_in_seconds': otpExpireSeconds,
+              }),
+              200,
+            );
+          }
+          if (request.url.path == '/register/verify-otp/') {
+            verifyOtpCount++;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'Email verified. You can complete registration.',
+                'email': 'developer5win@gmail.com',
+                'email_verified_for_registration': true,
+                'complete_within_seconds': completeWithinSeconds,
+              }),
+              200,
+            );
+          }
+          return http.Response('Not found', 404);
+        }),
+      );
+      final repo = SalesRepository(apiClient: apiClient);
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(key: UniqueKey(), repository: repo),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.text("Don't have an account? Create Account"),
+      );
+      await tester.tap(find.text("Don't have an account? Create Account"));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter first name'),
+        'Dev',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter last name'),
+        'Win',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter your email'),
+        'developer5win@gmail.com',
+      );
+
+      // 1. Send OTP -> 2s expires_in_seconds expires -> forces Resend OTP
+      await tester.tap(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+      expect(sendOtpCount, 1);
+      expect(find.text('Expires in 00:02'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(find.text('OTP expired. Please resend OTP.'), findsOneWidget);
+      expect(find.text('Resend OTP'), findsOneWidget);
+      expect(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        findsNothing,
+      );
+
+      // 2. Resend OTP with 600s -> Verify OTP -> 2s complete_within_seconds expires
+      otpExpireSeconds = 600;
+      await tester.tap(find.text('Resend OTP'));
+      await tester.pumpAndSettle();
+      expect(sendOtpCount, 2);
+      expect(find.text('Expires in 10:00'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        '123456',
+      );
+      await tester.tap(find.text('Verify OTP'));
+      await tester.pumpAndSettle();
+
+      expect(verifyOtpCount, 1);
+      expect(
+        find.text('Email verified. You can complete registration.'),
+        findsAtLeastNWidgets(1),
+      );
+      expect(find.text('Complete registration within 00:02'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+
+      expect(
+        find.text(
+          'OTP verification window expired. Please resend OTP to verify your email.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Resend OTP'), findsOneWidget);
+      expect(
+        find.widgetWithText(ElevatedButton, 'Create Account'),
+        findsNothing,
+      );
+
+      // 3. Resend OTP and verify with 1800s window
+      completeWithinSeconds = 1800;
+      await tester.tap(find.text('Resend OTP'));
+      await tester.pumpAndSettle();
+      expect(sendOtpCount, 3);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter 6-digit OTP'),
+        '123456',
+      );
+      await tester.tap(find.text('Verify OTP'));
+      await tester.pumpAndSettle();
+      expect(find.text('Complete registration within 30:00'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Session persists across app restarts and logs out only when token refresh/request fails with 401',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      var expireWith401 = false;
+      var serverError500 = false;
+
+      MockClient createClient() => MockClient((request) async {
+            if (request.url.path == '/auth/jwt/create/') {
+              return http.Response(
+                jsonEncode({
+                  'access': 'persisted_access_1',
+                  'refresh': 'persisted_refresh_1',
+                }),
+                200,
+              );
+            }
+            if (request.url.path == '/auth/jwt/refresh/') {
+              if (expireWith401) {
+                return http.Response(
+                  jsonEncode({'detail': 'Token is invalid or expired'}),
+                  401,
+                );
+              }
+              return http.Response(
+                jsonEncode({
+                  'access': 'persisted_access_2',
+                  'refresh': 'persisted_refresh_2',
+                }),
+                200,
+              );
+            }
+            if (request.url.path == '/auth/users/me/') {
+              if (expireWith401) {
+                return http.Response(
+                  jsonEncode({'detail': 'Given token not valid'}),
+                  401,
+                );
+              }
+              if (serverError500) {
+                return http.Response('Internal server error', 500);
+              }
+              return http.Response(
+                jsonEncode({
+                  'id': 8,
+                  'email': 'chithika@mpconsol.co.in',
+                  'phone': '9632587510',
+                  'first_name': 'Chithika',
+                  'last_name': 's',
+                  'role': 'Staff',
+                }),
+                200,
+              );
+            }
+            if (request.url.path == '/leads/') {
+              if (expireWith401) {
+                return http.Response(
+                  jsonEncode({'detail': 'Token expired'}),
+                  401,
+                );
+              }
+              return http.Response('[]', 200);
+            }
+            return http.Response('Not found', 404);
+          });
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // 1. Sign in -> saves tokens + profile into SharedPreferences
+      final storage1 = SharedPreferencesAuthSessionStorage();
+      final repo1 = SalesRepository(
+        apiClient: ApiClient(client: createClient()),
+        sessionStorage: storage1,
+      );
+      await tester.pumpWidget(
+        SalesApp(key: UniqueKey(), repository: repo1),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Sign In'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dashboard Overview'), findsOneWidget);
+
+      // 2. Simulated app restart -> restores session and opens Dashboard directly
+      final storage2 = SharedPreferencesAuthSessionStorage();
+      final restored = await storage2.load();
+      expect(restored, isNotNull);
+      expect(restored!.accessToken, 'persisted_access_1');
+      expect(restored.refreshToken, 'persisted_refresh_1');
+      expect(restored.profile?.email, 'chithika@mpconsol.co.in');
+
+      final apiClient2 = ApiClient(client: createClient())
+        ..setTokens(
+          accessToken: restored.accessToken,
+          refreshToken: restored.refreshToken,
+        );
+      final repo2 = SalesRepository(
+        apiClient: apiClient2,
+        sessionStorage: storage2,
+      );
+
+      // Even if a non-401 (500) error occurs, user stays logged in
+      serverError500 = true;
+      await tester.pumpWidget(
+        SalesApp(
+          key: UniqueKey(),
+          repository: repo2,
+          initialAuthenticated: true,
+          initialProfile: restored.profile,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Dashboard Overview'), findsOneWidget);
+
+      // 3. Manual Sign Out clears memory tokens + SharedPreferences and returns to LoginScreen
+      await tester.tap(find.byTooltip('Profile'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Sign Out'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Sign Out'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Welcome Back'), findsOneWidget);
+      expect(repo2.accessToken, isNull);
+      expect(repo2.refreshToken, isNull);
+      expect(repo2.hasTokens, isFalse);
+      expect(await storage2.load(), isNull);
+
+      // 4. When API + refresh both return 401 -> clears session, pops pushed routes, and logs out to LoginScreen
+      final storage3 = SharedPreferencesAuthSessionStorage();
+      await storage3.saveTokens(
+        accessToken: 'expired_access',
+        refreshToken: 'expired_refresh',
+      );
+      final apiClient3 = ApiClient(client: createClient())
+        ..setTokens(
+          accessToken: 'expired_access',
+          refreshToken: 'expired_refresh',
+        );
+      final repo3 = SalesRepository(
+        apiClient: apiClient3,
+        sessionStorage: storage3,
+      );
+      serverError500 = false;
+      expireWith401 = false;
+      await tester.pumpWidget(
+        SalesApp(
+          key: UniqueKey(),
+          repository: repo3,
+          initialAuthenticated: true,
+          initialProfile: restored.profile,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expireWith401 = true;
+      await tester.tap(find.byTooltip('Profile'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Welcome Back'), findsOneWidget);
+      expect(
+        find.text('Session expired. Please sign in again.'),
+        findsOneWidget,
+      );
+      expect(repo3.hasTokens, isFalse);
+      expect(await storage3.load(), isNull);
     },
   );
 }

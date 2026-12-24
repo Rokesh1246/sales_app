@@ -38,8 +38,8 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!valid) return;
     final profileProvider = context.read<ProfileProvider>();
     context.read<NavigationProvider>().selectSection(
-          context.read<NavigationProvider>().currentSection,
-        );
+      context.read<NavigationProvider>().currentSection,
+    );
     final ok = await profileProvider.login(
       email: _emailCtrl.text,
       password: _passwordCtrl.text,
@@ -48,26 +48,26 @@ class _LoginScreenState extends State<LoginScreen> {
     AppLogger.d('LoginScreen._submit completed -> success=$ok');
   }
 
-  void _openResetPassword() {
+  Future<void> _openResetPassword() async {
     FocusScope.of(context).unfocus();
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ResetPasswordScreen(
-          initialEmail: _emailCtrl.text.trim(),
-        ),
+    final updatedEmail = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) =>
+            ResetPasswordScreen(initialEmail: _emailCtrl.text.trim()),
       ),
     );
+    if (!mounted || updatedEmail == null || updatedEmail.isEmpty) return;
+    _emailCtrl.text = updatedEmail;
   }
 
   Future<void> _openRegister() async {
     FocusScope.of(context).unfocus();
     final createdEmail = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(
-        builder: (_) => const RegisterScreen(),
-      ),
+      MaterialPageRoute<String>(builder: (_) => const RegisterScreen()),
     );
     if (!mounted || createdEmail == null || createdEmail.isEmpty) return;
     _emailCtrl.text = createdEmail;
+    _passwordCtrl.clear();
   }
 
   @override
@@ -105,7 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                       ),
                       child: Image.asset(
-                        'assets/images/salespro_logo.jpg',
+                        'assets/images/salespro_logo.png',
                         height: 96,
                         fit: BoxFit.contain,
                       ),
@@ -248,8 +248,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                 color: AppColors.danger.withValues(alpha: 0.08),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color:
-                                      AppColors.danger.withValues(alpha: 0.35),
+                                  color: AppColors.danger.withValues(
+                                    alpha: 0.35,
+                                  ),
                                 ),
                               ),
                               child: Row(
@@ -300,69 +301,6 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          const Center(
-                            child: Text(
-                              'Quick Role Login',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: isLoading
-                                      ? null
-                                      : () => _submit(forceAdmin: true),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.primary,
-                                    side: const BorderSide(
-                                      color: AppColors.border,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'Admin Login',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: isLoading
-                                      ? null
-                                      : () => _submit(forceAdmin: false),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.textSecondary,
-                                    side: const BorderSide(
-                                      color: AppColors.border,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'Staff Login',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
                           Center(
                             child: TextButton(
                               onPressed: isLoading ? null : _openRegister,

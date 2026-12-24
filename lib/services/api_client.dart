@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -55,6 +56,96 @@ class EmailCheckStatus {
       groupNames: List<String>.unmodifiable(groups),
       isVerified: json['is_verified'] == true,
       allowed: json['allowed'] == true,
+    );
+  }
+}
+
+/// Result returned by `POST /verify-email-otp/` and `POST /register/verify-otp/`.
+class VerifyEmailOtpResult {
+  const VerifyEmailOtpResult({
+    this.status,
+    this.message,
+    this.email,
+    this.uid,
+    this.token,
+    this.emailVerifiedForRegistration,
+    this.completeWithinSeconds,
+  });
+
+  final String? status;
+  final String? message;
+  final String? email;
+  final String? uid;
+  final String? token;
+  final bool? emailVerifiedForRegistration;
+  final int? completeWithinSeconds;
+}
+
+/// Result returned by `POST /register/send-otp/`.
+class RegisterSendOtpResult {
+  const RegisterSendOtpResult({
+    this.status,
+    this.message,
+    this.email,
+    this.expiresInSeconds,
+  });
+
+  final String? status;
+  final String? message;
+  final String? email;
+  final int? expiresInSeconds;
+
+  factory RegisterSendOtpResult.fromJson(Map<String, dynamic> json) {
+    final rawExpires = json['expires_in_seconds'];
+    final parsedExpires = rawExpires is num
+        ? rawExpires.toInt()
+        : int.tryParse((rawExpires ?? '').toString());
+    String? pick(dynamic value) {
+      final text = value?.toString().trim() ?? '';
+      return text.isEmpty ? null : text;
+    }
+
+    return RegisterSendOtpResult(
+      status: pick(json['status']),
+      message: pick(json['message'] ?? json['detail']),
+      email: pick(json['email']),
+      expiresInSeconds:
+          (parsedExpires != null && parsedExpires > 0) ? parsedExpires : null,
+    );
+  }
+}
+
+/// Result returned by `GET /register/email-status/?email=<email>`.
+class RegisterEmailStatus {
+  const RegisterEmailStatus({
+    this.status,
+    this.message,
+    this.email,
+    required this.alreadyRegistered,
+    required this.otpPending,
+    required this.verifiedReadyToRegister,
+  });
+
+  final String? status;
+  final String? message;
+  final String? email;
+  final bool alreadyRegistered;
+  final bool otpPending;
+  final bool verifiedReadyToRegister;
+
+  factory RegisterEmailStatus.fromJson(Map<String, dynamic> json) {
+    String? pick(dynamic value) {
+      final text = value?.toString().trim() ?? '';
+      return text.isEmpty ? null : text;
+    }
+
+    return RegisterEmailStatus(
+      status: pick(json['status']),
+      message: pick(json['message'] ?? json['detail']),
+      email: pick(json['email']),
+      alreadyRegistered: json['already_registered'] == true,
+      otpPending: json['otp_pending'] == true,
+      verifiedReadyToRegister: json['verified_ready_to_register'] == true,
     );
   }
 }
@@ -138,9 +229,14 @@ class ApiClient {
   static const String resetPasswordEndpoint = '/auth/users/reset_password/';
   static const String resetPasswordConfirmEndpoint =
       '/auth/users/reset_password_confirm/';
+  static const String passwordResetConfirmEndpoint = '/password-reset/confirm/';
   static const String sendEmailOtpEndpoint = '/send-email-otp/';
   static const String checkEmailEndpoint = '/check-email/';
   static const String verifyEmailOtpEndpoint = '/verify-email-otp/';
+  static const String registerSendOtpEndpoint = '/register/send-otp/';
+  static const String registerVerifyOtpEndpoint = '/register/verify-otp/';
+  static const String registerEmailStatusEndpoint = '/register/email-status/';
+  static const String registerCompleteEndpoint = '/register/complete/';
   static const String setPasswordEndpoint = '/auth/users/set_password/';
   static const String currentUserEndpoint = '/auth/users/me/';
   static const String customFieldsEndpoint = '/custom-fields/';
@@ -162,6 +258,13 @@ class ApiClient {
   String? _accessToken;
   String? _refreshToken;
 
+  /// Invoked whenever JWT tokens are acquired or refreshed.
+  void Function(AuthTokens tokens)? onTokensUpdated;
+
+  /// Invoked when a 401 unauthorized response indicates the session expired
+  /// (and token refresh failed or was unavailable).
+  void Function()? onSessionExpired;
+
   String? get accessToken => _accessToken;
   String? get refreshToken => _refreshToken;
   bool get hasTokens =>
@@ -173,11 +276,25 @@ class ApiClient {
   }) {
     _accessToken = accessToken;
     _refreshToken = refreshToken;
+    if (accessToken.isNotEmpty) {
+      onTokensUpdated?.call(
+        AuthTokens(accessToken: accessToken, refreshToken: refreshToken),
+      );
+    }
   }
 
   void clearTokens() {
     _accessToken = null;
     _refreshToken = null;
+  }
+
+  void _notifySessionExpired() {
+    final hadSession = hasTokens || (_refreshToken?.isNotEmpty ?? false);
+    clearTokens();
+    if (hadSession) {
+      AppLogger.w('ApiClient: session expired (401) -> triggering logout');
+      onSessionExpired?.call();
+    }
   }
 
   Uri buildUri(String endpoint, {Map<String, dynamic>? queryParameters}) {
@@ -269,6 +386,7 @@ class ApiClient {
         final tokens = AuthTokens.fromJson(decoded);
         _accessToken = tokens.accessToken;
         _refreshToken = tokens.refreshToken;
+        onTokensUpdated?.call(tokens);
         AppLogger.i(
           'JWT tokens stored (access length: ${_accessToken?.length ?? 0}, '
           'refresh length: ${_refreshToken?.length ?? 0})',
@@ -343,6 +461,328 @@ class ApiClient {
     }
   }
 
+  /// #7: Sends a registration email OTP via `POST /register/send-otp/`
+  /// (public, no auth header). Returns [RegisterSendOtpResult] including
+  /// `expires_in_seconds`.
+  Future<RegisterSendOtpResult> sendRegistrationOtp({
+    required String email,
+  }) async {
+    final uri = buildUri(registerSendOtpEndpoint);
+    final headers = buildHeaders(includeAuth: false);
+    final payload = {'email': email.trim()};
+
+    AppLogger.i(
+      'API REQUEST -> POST $uri\n'
+      'Headers: $headers\n'
+      'Body: ${jsonEncode(payload)}',
+    );
+
+    try {
+      final response = await _client
+          .post(
+            uri,
+            headers: headers,
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 20));
+
+      AppLogger.i(
+        'API RESPONSE <- POST $uri\n'
+        'Status: ${response.statusCode}\n'
+        'Body: ${response.body}',
+      );
+
+      final decoded = _tryDecodeJson(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (decoded is Map<String, dynamic>) {
+          final status = decoded['status']?.toString().trim().toLowerCase();
+          if (status == 'error' || status == 'failed') {
+            throw ApiException(
+              _extractErrorMessage(decoded, response.statusCode),
+              statusCode: response.statusCode,
+            );
+          }
+          return RegisterSendOtpResult.fromJson(decoded);
+        }
+        return const RegisterSendOtpResult();
+      }
+
+      final errMsg = _extractErrorMessage(decoded, response.statusCode);
+      AppLogger.w(
+        'Register send OTP API failed (${response.statusCode}): $errMsg',
+      );
+      throw ApiException(errMsg, statusCode: response.statusCode);
+    } on TimeoutException catch (e, st) {
+      AppLogger.e('Register send OTP API timed out for POST $uri', e, st);
+      throw const ApiException(
+        'Request timed out. Please check your internet connection and try again.',
+        statusCode: 408,
+      );
+    } catch (e, st) {
+      if (e is ApiException) rethrow;
+      AppLogger.e(
+        'Register send OTP API network/exception for POST $uri',
+        e,
+        st,
+      );
+      rethrow;
+    }
+  }
+
+  /// #8: Verifies a registration email OTP via `POST /register/verify-otp/`
+  /// (public, no auth header). Returns [VerifyEmailOtpResult] including
+  /// `email_verified_for_registration` and `complete_within_seconds`.
+  Future<VerifyEmailOtpResult> verifyRegistrationOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final uri = buildUri(registerVerifyOtpEndpoint);
+    final headers = buildHeaders(includeAuth: false);
+    final payload = {
+      'email': email.trim(),
+      'otp': otp.trim(),
+    };
+
+    AppLogger.i(
+      'API REQUEST -> POST $uri\n'
+      'Headers: $headers\n'
+      'Body: ${jsonEncode(payload)}',
+    );
+
+    try {
+      final response = await _client
+          .post(
+            uri,
+            headers: headers,
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 20));
+
+      AppLogger.i(
+        'API RESPONSE <- POST $uri\n'
+        'Status: ${response.statusCode}\n'
+        'Body: ${response.body}',
+      );
+
+      final decoded = _tryDecodeJson(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (decoded is Map) {
+          String? pick(dynamic value) {
+            final text = value?.toString().trim() ?? '';
+            return text.isEmpty ? null : text;
+          }
+
+          final status = pick(decoded['status']);
+          if (status != null &&
+              (status.toLowerCase() == 'error' ||
+                  status.toLowerCase() == 'failed')) {
+            throw ApiException(
+              _extractErrorMessage(decoded, response.statusCode),
+              statusCode: response.statusCode,
+            );
+          }
+
+          final rawVerified = decoded['email_verified_for_registration'];
+          final rawSeconds = decoded['complete_within_seconds'];
+          final parsedSeconds = rawSeconds is num
+              ? rawSeconds.toInt()
+              : int.tryParse((rawSeconds ?? '').toString());
+
+          return VerifyEmailOtpResult(
+            status: status,
+            message: pick(decoded['detail'] ?? decoded['message']),
+            email: pick(decoded['email']),
+            uid: pick(decoded['uid']),
+            token: pick(decoded['token'] ?? decoded['reset_token']),
+            emailVerifiedForRegistration:
+                rawVerified is bool ? rawVerified : null,
+            completeWithinSeconds:
+                (parsedSeconds != null && parsedSeconds > 0)
+                    ? parsedSeconds
+                    : null,
+          );
+        }
+        return const VerifyEmailOtpResult();
+      }
+
+      final errMsg = _extractErrorMessage(decoded, response.statusCode);
+      AppLogger.w(
+        'Register verify OTP API failed (${response.statusCode}): $errMsg',
+      );
+      throw ApiException(errMsg, statusCode: response.statusCode);
+    } on TimeoutException catch (e, st) {
+      AppLogger.e('Register verify OTP API timed out for POST $uri', e, st);
+      throw const ApiException(
+        'Request timed out. Please check your internet connection and try again.',
+        statusCode: 408,
+      );
+    } catch (e, st) {
+      if (e is ApiException) rethrow;
+      AppLogger.e(
+        'Register verify OTP API network/exception for POST $uri',
+        e,
+        st,
+      );
+      rethrow;
+    }
+  }
+
+  /// #9: Checks registration email & OTP status via
+  /// `GET /register/email-status/?email=<email>` (public, no auth header).
+  Future<RegisterEmailStatus> fetchRegistrationEmailStatus({
+    required String email,
+  }) async {
+    final uri = buildUri(
+      registerEmailStatusEndpoint,
+      queryParameters: {'email': email.trim()},
+    );
+    final headers = <String, String>{'Accept': 'application/json'};
+
+    AppLogger.i(
+      'API REQUEST -> GET $uri\n'
+      'Headers: $headers',
+    );
+
+    try {
+      final response = await _client
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 20));
+
+      AppLogger.i(
+        'API RESPONSE <- GET $uri\n'
+        'Status: ${response.statusCode}\n'
+        'Body: ${response.body}',
+      );
+
+      final decoded = _tryDecodeJson(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (decoded is! Map<String, dynamic>) {
+          throw ApiException(
+            'Unexpected email status response format',
+            statusCode: response.statusCode,
+          );
+        }
+        final status = decoded['status']?.toString().trim().toLowerCase();
+        if (status == 'error' || status == 'failed') {
+          throw ApiException(
+            _extractErrorMessage(decoded, response.statusCode),
+            statusCode: response.statusCode,
+          );
+        }
+        return RegisterEmailStatus.fromJson(decoded);
+      }
+
+      final errMsg = _extractErrorMessage(decoded, response.statusCode);
+      AppLogger.w(
+        'Register email status API failed (${response.statusCode}): $errMsg',
+      );
+      throw ApiException(errMsg, statusCode: response.statusCode);
+    } on TimeoutException catch (e, st) {
+      AppLogger.e(
+        'Register email status API timed out for GET $uri',
+        e,
+        st,
+      );
+      throw const ApiException(
+        'Email status check timed out. Please try again.',
+        statusCode: 408,
+      );
+    } catch (e, st) {
+      if (e is ApiException) rethrow;
+      AppLogger.e(
+        'Register email status API network/exception for GET $uri',
+        e,
+        st,
+      );
+      rethrow;
+    }
+  }
+
+  /// #10: Completes user registration via `POST /register/complete/`
+  /// (public, no auth header).
+  Future<Map<String, dynamic>> completeRegistration({
+    required String contactEmail,
+    required String companyName,
+    required String firstName,
+    required String lastName,
+    required String phone,
+    required String industry,
+    required String password,
+  }) async {
+    final uri = buildUri(registerCompleteEndpoint);
+    final headers = buildHeaders(includeAuth: false);
+    final payload = {
+      'contact_email': contactEmail.trim(),
+      'company_name': companyName.trim(),
+      'first_name': firstName.trim(),
+      'last_name': lastName.trim(),
+      'phone': phone.trim(),
+      'industry': industry.trim(),
+      'password': password,
+    };
+
+    AppLogger.i(
+      'API REQUEST -> POST $uri\n'
+      'Headers: $headers\n'
+      'Body: ${jsonEncode({'contact_email': contactEmail.trim(), 'company_name': companyName.trim(), 'first_name': firstName.trim(), 'last_name': lastName.trim(), 'phone': phone.trim(), 'industry': industry.trim(), 'password': '***'})}',
+    );
+
+    try {
+      final response = await _client
+          .post(
+            uri,
+            headers: headers,
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 20));
+
+      AppLogger.i(
+        'API RESPONSE <- POST $uri\n'
+        'Status: ${response.statusCode}\n'
+        'Body: ${response.body}',
+      );
+
+      final decoded = _tryDecodeJson(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (decoded is Map<String, dynamic>) {
+          final status = decoded['status']?.toString().trim().toLowerCase();
+          if (status == 'error' || status == 'failed') {
+            throw ApiException(
+              _extractErrorMessage(decoded, response.statusCode),
+              statusCode: response.statusCode,
+            );
+          }
+          return decoded;
+        }
+        return <String, dynamic>{};
+      }
+
+      final errMsg = _extractErrorMessage(decoded, response.statusCode);
+      AppLogger.w(
+        'Complete registration API failed (${response.statusCode}): $errMsg',
+      );
+      throw ApiException(errMsg, statusCode: response.statusCode);
+    } on TimeoutException catch (e, st) {
+      AppLogger.e(
+        'Complete registration API timed out for POST $uri',
+        e,
+        st,
+      );
+      throw const ApiException(
+        'Request timed out. Please check your internet connection and try again.',
+        statusCode: 408,
+      );
+    } catch (e, st) {
+      if (e is ApiException) rethrow;
+      AppLogger.e(
+        'Complete registration API network/exception for POST $uri',
+        e,
+        st,
+      );
+      rethrow;
+    }
+  }
+
   /// Refreshes the access token using `POST /auth/jwt/refresh/`.
   Future<AuthTokens> refreshAccessToken() async {
     final refresh = _refreshToken;
@@ -384,10 +824,15 @@ class ApiClient {
       }
       _accessToken = nextAccess;
       _refreshToken = nextRefresh;
-      return AuthTokens(accessToken: nextAccess, refreshToken: nextRefresh);
+      final refreshed =
+          AuthTokens(accessToken: nextAccess, refreshToken: nextRefresh);
+      onTokensUpdated?.call(refreshed);
+      return refreshed;
     }
 
-    clearTokens();
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      _notifySessionExpired();
+    }
     throw ApiException(
       _extractErrorMessage(decoded, response.statusCode),
       statusCode: response.statusCode,
@@ -450,21 +895,98 @@ class ApiClient {
     }
   }
 
+  /// Sends a password reset OTP via `POST /auth/users/reset_password/`
+  /// (public, no auth header). Parses `status`, `message`, `email`, and
+  /// `expires_in_seconds` (e.g. `600`).
+  Future<RegisterSendOtpResult> sendPasswordResetOtp({
+    required String email,
+  }) async {
+    final uri = buildUri(resetPasswordEndpoint);
+    final headers = buildHeaders(includeAuth: false);
+    final payload = {'email': email.trim()};
+
+    AppLogger.i(
+      'API REQUEST -> POST $uri\n'
+      'Headers: $headers\n'
+      'Body: ${jsonEncode(payload)}',
+    );
+
+    try {
+      final response = await _client
+          .post(
+            uri,
+            headers: headers,
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 20));
+
+      AppLogger.i(
+        'API RESPONSE <- POST $uri\n'
+        'Status: ${response.statusCode}\n'
+        'Body: ${response.body}',
+      );
+
+      final decoded = _tryDecodeJson(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (decoded is Map<String, dynamic>) {
+          final status = decoded['status']?.toString().trim().toLowerCase();
+          if (status == 'error' || status == 'failed') {
+            throw ApiException(
+              _extractErrorMessage(decoded, response.statusCode),
+              statusCode: response.statusCode,
+            );
+          }
+          return RegisterSendOtpResult.fromJson(decoded);
+        }
+        return const RegisterSendOtpResult();
+      }
+
+      final errMsg = _extractErrorMessage(decoded, response.statusCode);
+      AppLogger.w(
+        'Password reset OTP API failed (${response.statusCode}): $errMsg',
+      );
+      throw ApiException(errMsg, statusCode: response.statusCode);
+    } on TimeoutException catch (e, st) {
+      AppLogger.e(
+        'Password reset OTP API timed out for POST $uri',
+        e,
+        st,
+      );
+      throw const ApiException(
+        'Request timed out. Please check your internet connection and try again.',
+        statusCode: 408,
+      );
+    } catch (e, st) {
+      if (e is ApiException) rethrow;
+      AppLogger.e(
+        'Password reset OTP API network/exception for POST $uri',
+        e,
+        st,
+      );
+      rethrow;
+    }
+  }
+
   /// Confirms a password reset via `POST /auth/users/reset_password_confirm/`
-  /// (public, no auth header). Sends `uid`, `token`, `new_password`, and
+  /// (public, no auth header). Sends `uid`/`token` when returned by OTP
+  /// verification, otherwise `email`/`otp`, along with `new_password` and
   /// `re_new_password`. Returns a server message if present, else `null` for
   /// empty success responses (such as HTTP `204 No Content`).
   Future<String?> confirmPasswordReset({
-    required String uid,
-    required String token,
+    String? uid,
+    String? token,
+    String? email,
+    String? otp,
     required String newPassword,
     required String reNewPassword,
   }) async {
     final uri = buildUri(resetPasswordConfirmEndpoint);
     final headers = buildHeaders(includeAuth: false);
-    final payload = {
-      'uid': uid.trim(),
-      'token': token.trim(),
+    final payload = <String, dynamic>{
+      if (uid != null && uid.trim().isNotEmpty) 'uid': uid.trim(),
+      if (token != null && token.trim().isNotEmpty) 'token': token.trim(),
+      if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+      if (otp != null && otp.trim().isNotEmpty) 'otp': otp.trim(),
       'new_password': newPassword,
       're_new_password': reNewPassword,
     };
@@ -472,7 +994,7 @@ class ApiClient {
     AppLogger.i(
       'API REQUEST -> POST $uri\n'
       'Headers: $headers\n'
-      'Body: ${jsonEncode({'uid': uid.trim(), 'token': '***', 'new_password': '***', 're_new_password': '***'})}',
+      'Body: ${jsonEncode({if (payload.containsKey('uid')) 'uid': payload['uid'], if (payload.containsKey('token')) 'token': '***', if (payload.containsKey('email')) 'email': payload['email'], if (payload.containsKey('otp')) 'otp': '***', 'new_password': '***', 're_new_password': '***'})}',
     );
 
     try {
@@ -510,6 +1032,86 @@ class ApiClient {
       if (e is ApiException) rethrow;
       AppLogger.e(
         'Password reset confirm API network/exception for POST $uri',
+        e,
+        st,
+      );
+      rethrow;
+    }
+  }
+
+  /// Confirms password reset with OTP via `POST /password-reset/confirm/`
+  /// (public, no auth header). Sends `{"email", "otp", "new_password"}`.
+  Future<String?> confirmPasswordResetOtp({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    final uri = buildUri(passwordResetConfirmEndpoint);
+    final headers = buildHeaders(includeAuth: false);
+    final payload = {
+      'email': email.trim(),
+      'otp': otp.trim(),
+      'new_password': newPassword,
+    };
+
+    AppLogger.i(
+      'API REQUEST -> POST $uri\n'
+      'Headers: $headers\n'
+      'Body: ${jsonEncode({'email': email.trim(), 'otp': '***', 'new_password': '***'})}',
+    );
+
+    try {
+      final response = await _client
+          .post(
+            uri,
+            headers: headers,
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 20));
+
+      AppLogger.i(
+        'API RESPONSE <- POST $uri\n'
+        'Status: ${response.statusCode}\n'
+        'Body: ${response.body}',
+      );
+
+      final decoded = _tryDecodeJson(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (decoded is Map) {
+          final status = decoded['status']?.toString().trim().toLowerCase();
+          if (status == 'error' || status == 'failed') {
+            throw ApiException(
+              _extractErrorMessage(decoded, response.statusCode),
+              statusCode: response.statusCode,
+            );
+          }
+          final msg = decoded['message'] ?? decoded['detail'];
+          if (msg != null && msg.toString().trim().isNotEmpty) {
+            return msg.toString().trim();
+          }
+        }
+        return null;
+      }
+
+      final errMsg = _extractErrorMessage(decoded, response.statusCode);
+      AppLogger.w(
+        'Password reset confirm OTP API failed (${response.statusCode}): $errMsg',
+      );
+      throw ApiException(errMsg, statusCode: response.statusCode);
+    } on TimeoutException catch (e, st) {
+      AppLogger.e(
+        'Password reset confirm OTP API timed out for POST $uri',
+        e,
+        st,
+      );
+      throw const ApiException(
+        'Request timed out. Please check your internet connection and try again.',
+        statusCode: 408,
+      );
+    } catch (e, st) {
+      if (e is ApiException) rethrow;
+      AppLogger.e(
+        'Password reset confirm OTP API network/exception for POST $uri',
         e,
         st,
       );
@@ -612,9 +1214,9 @@ class ApiClient {
   }
 
   /// Verifies the password reset / email OTP via `POST /verify-email-otp/`.
-  /// Sends `{"email": email, "otp": otp}` and returns a server message if
-  /// provided in the JSON response body.
-  Future<String?> verifyEmailOtp({
+  /// Sends `{"email": email, "otp": otp}` and returns [VerifyEmailOtpResult]
+  /// with optional `message`, `uid`, and `token`.
+  Future<VerifyEmailOtpResult> verifyEmailOtp({
     required String email,
     required String otp,
   }) async {
@@ -649,12 +1251,42 @@ class ApiClient {
       final decoded = _tryDecodeJson(response.body);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         if (decoded is Map) {
-          final msg = decoded['detail'] ?? decoded['message'];
-          if (msg != null && msg.toString().trim().isNotEmpty) {
-            return msg.toString().trim();
+          String? pick(dynamic value) {
+            final text = value?.toString().trim() ?? '';
+            return text.isEmpty ? null : text;
           }
+
+          final status = pick(decoded['status']);
+          if (status != null &&
+              (status.toLowerCase() == 'error' ||
+                  status.toLowerCase() == 'failed')) {
+            throw ApiException(
+              _extractErrorMessage(decoded, response.statusCode),
+              statusCode: response.statusCode,
+            );
+          }
+
+          final rawVerified = decoded['email_verified_for_registration'];
+          final rawSeconds = decoded['complete_within_seconds'];
+          final parsedSeconds = rawSeconds is num
+              ? rawSeconds.toInt()
+              : int.tryParse((rawSeconds ?? '').toString());
+
+          return VerifyEmailOtpResult(
+            status: status,
+            message: pick(decoded['detail'] ?? decoded['message']),
+            email: pick(decoded['email']),
+            uid: pick(decoded['uid']),
+            token: pick(decoded['token'] ?? decoded['reset_token']),
+            emailVerifiedForRegistration:
+                rawVerified is bool ? rawVerified : null,
+            completeWithinSeconds:
+                (parsedSeconds != null && parsedSeconds > 0)
+                    ? parsedSeconds
+                    : null,
+          );
         }
-        return null;
+        return const VerifyEmailOtpResult();
       }
 
       final errMsg = _extractErrorMessage(decoded, response.statusCode);
@@ -1876,20 +2508,25 @@ class ApiClient {
       'Status: ${response.statusCode}\n'
       'Body: ${response.body}',
     );
-    if (response.statusCode == 401 &&
-        _refreshToken != null &&
-        _refreshToken!.isNotEmpty) {
-      await refreshAccessToken();
-      final refreshedHeaders = buildHeaders(includeAuth: true);
-      AppLogger.i('API RETRY -> $method $uri with refreshed token');
-      response = await request(refreshedHeaders).timeout(
-        const Duration(seconds: 20),
-      );
-      AppLogger.i(
-        'API RETRY RESPONSE <- $method $uri\n'
-        'Status: ${response.statusCode}\n'
-        'Body: ${response.body}',
-      );
+    if (response.statusCode == 401) {
+      if (_refreshToken != null && _refreshToken!.isNotEmpty) {
+        await refreshAccessToken();
+        final refreshedHeaders = buildHeaders(includeAuth: true);
+        AppLogger.i('API RETRY -> $method $uri with refreshed token');
+        response = await request(refreshedHeaders).timeout(
+          const Duration(seconds: 20),
+        );
+        AppLogger.i(
+          'API RETRY RESPONSE <- $method $uri\n'
+          'Status: ${response.statusCode}\n'
+          'Body: ${response.body}',
+        );
+        if (response.statusCode == 401) {
+          _notifySessionExpired();
+        }
+      } else {
+        _notifySessionExpired();
+      }
     }
     return response;
   }
@@ -1918,19 +2555,24 @@ class ApiClient {
     var response = await http.Response.fromStream(streamed);
     AppLogger.d('API MULTIPART RESPONSE <- $method $uri (${response.statusCode})');
 
-    if (response.statusCode == 401 &&
-        _refreshToken != null &&
-        _refreshToken!.isNotEmpty) {
-      await refreshAccessToken();
-      final refreshedHeaders = multipartHeaders();
-      AppLogger.d('API MULTIPART RETRY -> $method $uri with refreshed token');
-      streamed = await _client
-          .send(createRequest(refreshedHeaders))
-          .timeout(const Duration(seconds: 30));
-      response = await http.Response.fromStream(streamed);
-      AppLogger.d(
-        'API MULTIPART RETRY RESPONSE <- $method $uri (${response.statusCode})',
-      );
+    if (response.statusCode == 401) {
+      if (_refreshToken != null && _refreshToken!.isNotEmpty) {
+        await refreshAccessToken();
+        final refreshedHeaders = multipartHeaders();
+        AppLogger.d('API MULTIPART RETRY -> $method $uri with refreshed token');
+        streamed = await _client
+            .send(createRequest(refreshedHeaders))
+            .timeout(const Duration(seconds: 30));
+        response = await http.Response.fromStream(streamed);
+        AppLogger.d(
+          'API MULTIPART RETRY RESPONSE <- $method $uri (${response.statusCode})',
+        );
+        if (response.statusCode == 401) {
+          _notifySessionExpired();
+        }
+      } else {
+        _notifySessionExpired();
+      }
     }
     return response;
   }
@@ -1958,22 +2600,42 @@ class ApiClient {
 
   static String _extractErrorMessage(dynamic decoded, int statusCode) {
     if (decoded is Map) {
-      if (decoded['detail'] != null) {
-        return decoded['detail'].toString();
+      if (decoded['detail'] != null &&
+          decoded['detail'].toString().trim().isNotEmpty) {
+        return decoded['detail'].toString().trim();
       }
-      if (decoded['message'] != null) {
-        return decoded['message'].toString();
+      if (decoded['message'] != null &&
+          decoded['message'].toString().trim().isNotEmpty) {
+        return decoded['message'].toString().trim();
+      }
+      if (decoded['error'] is String &&
+          decoded['error'].toString().trim().isNotEmpty) {
+        return decoded['error'].toString().trim();
+      }
+      if (decoded['error'] is Map) {
+        final nested = _extractErrorMessage(decoded['error'], statusCode);
+        if (nested != 'Request failed ($statusCode)') return nested;
+      }
+      if (decoded['errors'] is Map) {
+        final nested = _extractErrorMessage(decoded['errors'], statusCode);
+        if (nested != 'Request failed ($statusCode)') return nested;
       }
       if (decoded['non_field_errors'] is List &&
           (decoded['non_field_errors'] as List).isNotEmpty) {
         return (decoded['non_field_errors'] as List).first.toString();
       }
-      for (final value in decoded.values) {
+      for (final entry in decoded.entries) {
+        if (entry.key.toString().toLowerCase() == 'status') continue;
+        final value = entry.value;
         if (value is List && value.isNotEmpty) {
           return value.first.toString();
         }
-        if (value is String && value.isNotEmpty) {
-          return value;
+        if (value is Map) {
+          final nested = _extractErrorMessage(value, statusCode);
+          if (nested != 'Request failed ($statusCode)') return nested;
+        }
+        if (value is String && value.trim().isNotEmpty) {
+          return value.trim();
         }
       }
     }

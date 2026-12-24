@@ -1,4 +1,3 @@
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../constants/app_colors.dart';
@@ -39,10 +38,11 @@ class AppLogo extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SvgPicture.asset(
-            'assets/icons/salespro_mark.svg',
+          Image.asset(
+            'assets/images/salespro_icon.png',
             width: fontSize + 14,
             height: fontSize + 14,
+            fit: BoxFit.contain,
           ),
           const SizedBox(width: 8),
           Column(

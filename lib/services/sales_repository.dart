@@ -9,13 +9,25 @@ import '../models/notification_item.dart';
 import '../models/user_mapping_model.dart';
 import '../models/user_profile.dart';
 import 'api_client.dart';
+import 'auth_session_storage.dart';
 
 /// Repository/service abstraction for Sales CRM data backed by [ApiClient].
 class SalesRepository {
-  SalesRepository({ApiClient? apiClient})
-      : apiClient = apiClient ?? ApiClient();
+  SalesRepository({
+    ApiClient? apiClient,
+    AuthSessionStorage? sessionStorage,
+  }) : apiClient = apiClient ?? ApiClient(),
+        sessionStorage = sessionStorage ?? MemoryAuthSessionStorage() {
+    this.apiClient.onTokensUpdated = (tokens) {
+      this.sessionStorage.saveTokens(
+            accessToken: tokens.accessToken,
+            refreshToken: tokens.refreshToken,
+          );
+    };
+  }
 
   final ApiClient apiClient;
+  final AuthSessionStorage sessionStorage;
 
   static const String leadsEndpoint = '/leads/';
   static const Set<String> leadStatusQueryValues = {
@@ -54,21 +66,78 @@ class SalesRepository {
     );
   }
 
+  Future<RegisterSendOtpResult> sendRegistrationOtp({required String email}) {
+    return apiClient.sendRegistrationOtp(email: email);
+  }
+
+  Future<VerifyEmailOtpResult> verifyRegistrationOtp({
+    required String email,
+    required String otp,
+  }) {
+    return apiClient.verifyRegistrationOtp(email: email, otp: otp);
+  }
+
+  Future<RegisterEmailStatus> fetchRegistrationEmailStatus({
+    required String email,
+  }) {
+    return apiClient.fetchRegistrationEmailStatus(email: email);
+  }
+
+  Future<Map<String, dynamic>> completeRegistration({
+    required String contactEmail,
+    required String companyName,
+    required String firstName,
+    required String lastName,
+    required String phone,
+    required String industry,
+    required String password,
+  }) {
+    return apiClient.completeRegistration(
+      contactEmail: contactEmail,
+      companyName: companyName,
+      firstName: firstName,
+      lastName: lastName,
+      phone: phone,
+      industry: industry,
+      password: password,
+    );
+  }
+
   Future<String?> requestPasswordReset({required String email}) {
     return apiClient.requestPasswordReset(email: email);
   }
 
+  Future<RegisterSendOtpResult> sendPasswordResetOtp({required String email}) {
+    return apiClient.sendPasswordResetOtp(email: email);
+  }
+
   Future<String?> confirmPasswordReset({
-    required String uid,
-    required String token,
+    String? uid,
+    String? token,
+    String? email,
+    String? otp,
     required String newPassword,
     required String reNewPassword,
   }) {
     return apiClient.confirmPasswordReset(
       uid: uid,
       token: token,
+      email: email,
+      otp: otp,
       newPassword: newPassword,
       reNewPassword: reNewPassword,
+    );
+  }
+
+  Future<String?> confirmPasswordResetOtp({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) {
+    return apiClient.confirmPasswordResetOtp(
+      email: email,
+      otp: otp,
+      newPassword: newPassword,
     );
   }
 
@@ -80,7 +149,7 @@ class SalesRepository {
     return apiClient.sendEmailOtp(email: email);
   }
 
-  Future<String?> verifyEmailOtp({
+  Future<VerifyEmailOtpResult> verifyEmailOtp({
     required String email,
     required String otp,
   }) {
@@ -121,7 +190,24 @@ class SalesRepository {
     return UserProfile.fromJson(json);
   }
 
-  void clearAuthTokens() => apiClient.clearTokens();
+  void setAuthTokens({
+    required String accessToken,
+    required String refreshToken,
+  }) =>
+      apiClient.setTokens(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+      );
+
+  Future<void> clearAuthTokens() async {
+    apiClient.clearTokens();
+    await sessionStorage.clear();
+  }
+
+  Future<void> persistSessionProfile(UserProfile profile) async {
+    if (!apiClient.hasTokens) return;
+    await sessionStorage.saveProfile(profile);
+  }
   Future<UserProfile> fetchProfile() async {
     return const UserProfile(
       id: 'usr_001',

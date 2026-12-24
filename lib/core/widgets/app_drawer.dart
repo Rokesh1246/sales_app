@@ -1,4 +1,3 @@
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -129,10 +128,11 @@ class AppDrawer extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: [
-                  SvgPicture.asset(
-                    'assets/icons/salespro_mark.svg',
+                  Image.asset(
+                    'assets/images/salespro_icon.png',
                     width: 18,
                     height: 18,
+                    fit: BoxFit.contain,
                   ),
                   const SizedBox(width: 6),
                   const Expanded(
