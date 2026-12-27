@@ -233,28 +233,56 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
+                  Container(
+                    width: 4.5,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      gradient: AppColors.proGradient,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
                   const Expanded(
-                    child: Text(
-                      'Lead Follow-Up List',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Lead Follow-Up List',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 18.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                            color: AppColors.textPrimary,
+                            height: 1.1,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Calls, schedules & team reminders',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 8),
                   ElevatedButton.icon(
                     onPressed: () => _handleDownload(provider),
-                    icon: const Icon(Icons.download_rounded, size: 17),
+                    icon: const Icon(Icons.download_rounded, size: 15.5),
                     label: const Text(
                       'Download',
                       style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     style: ElevatedButton.styleFrom(
@@ -266,7 +294,7 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
                         vertical: 9,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                   ),
@@ -278,12 +306,12 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
                         color: (_showFilters || provider.hasActiveFollowUpFilters)
                             ? AppColors.primarySoft
                             : AppColors.surface,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(11),
                         child: Container(
                           width: 38,
                           height: 38,
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(11),
                             border: Border.all(
                               color: (_showFilters ||
                                       provider.hasActiveFollowUpFilters)
@@ -311,11 +339,12 @@ class _FollowUpHubScreenState extends State<FollowUpHubScreen> {
                           right: -2,
                           top: -2,
                           child: Container(
-                            width: 9,
-                            height: 9,
-                            decoration: const BoxDecoration(
+                            width: 9.5,
+                            height: 9.5,
+                            decoration: BoxDecoration(
                               color: AppColors.accentGreen,
                               shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 1.5),
                             ),
                           ),
                         ),
@@ -550,10 +579,10 @@ class _SlidingFollowUpSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 46,
+      height: 48,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.divider,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.border),
       ),
@@ -571,8 +600,19 @@ class _SlidingFollowUpSwitch extends StatelessWidget {
                 width: tabWidth,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: AppColors.accentGreen,
-                    borderRadius: BorderRadius.circular(10),
+                    gradient: const LinearGradient(
+                      colors: [AppColors.accentGreenDark, AppColors.teal],
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                    ),
+                    borderRadius: BorderRadius.circular(11),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.accentGreenDark.withValues(alpha: 0.25),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -699,23 +739,40 @@ class _FollowUpListView extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 20),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(color: AppColors.border),
           ),
-          child: const Column(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.inbox_outlined,
-                size: 42,
-                color: AppColors.textMuted,
+              Container(
+                width: 58,
+                height: 58,
+                decoration: const BoxDecoration(
+                  color: AppColors.divider,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.inbox_outlined,
+                  size: 30,
+                  color: AppColors.textMuted,
+                ),
               ),
-              SizedBox(height: 8),
-              Text(
+              const SizedBox(height: 12),
+              const Text(
                 'No data',
                 style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Try adjusting filters or pull down to refresh.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
                   color: AppColors.textMuted,
                 ),
               ),
@@ -725,35 +782,85 @@ class _FollowUpListView extends StatelessWidget {
       );
     }
 
+    final pendingCount = items.where((e) => !e.isCompleted).length;
+    final overdueCount = items.where((e) => e.isOverdue).length;
+
     return RefreshIndicator(
       color: AppColors.accentGreen,
       onRefresh: onRefresh,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
         children: [
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: AppColors.border.withValues(alpha: 0.8),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.navyBlue.withValues(alpha: 0.035),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                _FuStatColumn(
+                  count: items.length,
+                  label: 'All Records',
+                  color: AppColors.navyBlue,
+                ),
+                Container(width: 1, height: 28, color: AppColors.divider),
+                _FuStatColumn(
+                  count: pendingCount,
+                  label: 'Pending',
+                  color: AppColors.warningText,
+                ),
+                Container(width: 1, height: 28, color: AppColors.divider),
+                _FuStatColumn(
+                  count: overdueCount,
+                  label: 'Past Due',
+                  color: AppColors.danger,
+                ),
+              ],
+            ),
+          ),
           if (isTeamTab && incompleteCount > 0 && onSendBulkReminders != null)
             Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
                 color: AppColors.warningBg,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: AppColors.warningText.withValues(alpha: 0.3),
+                  color: AppColors.warningText.withValues(alpha: 0.35),
                 ),
               ),
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.notifications_active_outlined,
-                    size: 16,
-                    color: AppColors.warningText,
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: AppColors.warningText.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: const Icon(
+                      Icons.notifications_active_outlined,
+                      size: 16,
+                      color: AppColors.warningText,
+                    ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 9),
                   Expanded(
                     child: Text(
                       '$incompleteCount incomplete team follow-up${incompleteCount == 1 ? '' : 's'}',
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12,
@@ -780,11 +887,11 @@ class _FollowUpListView extends StatelessWidget {
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
+                        horizontal: 11,
+                        vertical: 7,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(9),
                       ),
                     ),
                   ),
@@ -809,6 +916,19 @@ class _FollowUpListView extends StatelessWidget {
   }
 }
 
+String _fuInitials(String text) {
+  final parts = text
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return '?';
+  if (parts.length == 1) {
+    return parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
+  }
+  return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+}
+
 class _FollowUpItemCard extends StatelessWidget {
   const _FollowUpItemCard({
     super.key,
@@ -827,111 +947,96 @@ class _FollowUpItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final (badgeBg, badgeText) = _statusColors(item.status);
     final overdue = item.isOverdue;
+    final title =
+        item.companyName.isNotEmpty ? item.companyName : item.leadName;
+    final accentColor = overdue ? AppColors.danger : badgeText;
+    final accentBg =
+        overdue ? AppColors.danger.withValues(alpha: 0.12) : badgeBg;
 
     return Container(
       decoration: BoxDecoration(
-        color: overdue
-            ? AppColors.danger.withValues(alpha: 0.04)
-            : AppColors.surface,
-        borderRadius: BorderRadius.circular(18),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: overdue
-              ? AppColors.danger.withValues(alpha: 0.5)
-              : AppColors.border,
-          width: overdue ? 1.4 : 1,
+              ? AppColors.danger.withValues(alpha: 0.4)
+              : AppColors.border.withValues(alpha: 0.8),
+          width: overdue ? 1.2 : 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
+            color: (overdue ? AppColors.danger : AppColors.navyBlue)
+                .withValues(alpha: 0.055),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(20),
           onTap: onTap,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (overdue)
-                    Container(width: 5, color: AppColors.danger),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: accentBg,
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(
+                          color: accentColor.withValues(alpha: 0.18),
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _fuInitials(title),
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: accentColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 11),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            item.companyName.isNotEmpty
-                                ? item.companyName
-                                : item.leadName,
+                            title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 15,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.25,
                               color: AppColors.textPrimary,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 3),
                           Text(
                             'Client: ${item.leadName} • Followed By ${item.employeeName}',
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 12,
+                              fontWeight: FontWeight.w500,
                               color: AppColors.textSecondary,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    if (overdue) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.danger.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.warning_amber_rounded,
-                              size: 12,
-                              color: AppColors.danger,
-                            ),
-                            SizedBox(width: 3),
-                            Text(
-                              'Overdue',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.danger,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                    ],
+                    const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 9,
@@ -944,7 +1049,7 @@ class _FollowUpItemCard extends StatelessWidget {
                       child: Text(
                         item.status,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           color: badgeText,
                         ),
@@ -952,71 +1057,174 @@ class _FollowUpItemCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    if (item.enquiry != null)
-                      _MetaPill(label: item.enquiry!),
-                    if (item.port != null) _MetaPill(label: item.port!),
-                    if (item.creditPeriod != null)
-                      _MetaPill(label: 'Credit: ${item.creditPeriod!}'),
-                  ],
-                ),
+                if (overdue ||
+                    item.enquiry != null ||
+                    item.port != null ||
+                    item.creditPeriod != null) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (overdue)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.danger.withValues(alpha: 0.13),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                size: 12,
+                                color: AppColors.danger,
+                              ),
+                              SizedBox(width: 3),
+                              Text(
+                                'Overdue',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.danger,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (item.enquiry != null)
+                        _MetaPill(
+                          label: item.enquiry!,
+                          icon: Icons.local_shipping_outlined,
+                        ),
+                      if (item.port != null)
+                        _MetaPill(
+                          label: item.port!,
+                          icon: Icons.anchor_rounded,
+                        ),
+                      if (item.creditPeriod != null)
+                        _MetaPill(
+                          label: 'Credit: ${item.creditPeriod!}',
+                          icon: Icons.account_balance_wallet_outlined,
+                        ),
+                    ],
+                  ),
+                ],
                 if (item.remarks != null && item.remarks!.isNotEmpty) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7,
+                      horizontal: 11,
+                      vertical: 8,
                     ),
                     decoration: BoxDecoration(
                       color: AppColors.background,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border(
+                        left: BorderSide(
+                          color: accentColor.withValues(alpha: 0.7),
+                          width: 2.5,
+                        ),
+                      ),
                     ),
                     child: Text(
-                      'Remarks: ${item.remarks!}',
+                      item.remarks!,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12,
+                        height: 1.32,
                         color: AppColors.textSecondary,
                       ),
                     ),
                   ),
                 ],
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  children: [
-                    Text(
-                      'Date: ${DateRangeBar.formatShort(item.scheduledAt)}',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.textMuted,
-                        fontWeight: FontWeight.w600,
-                      ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.only(top: 9),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: AppColors.divider),
                     ),
-                    if (item.nextFollowUpAt != null)
-                      Text(
-                        overdue
-                            ? 'Overdue • ${DateRangeBar.formatShort(item.nextFollowUpAt!)}'
-                            : 'Next Follow-up: ${DateRangeBar.formatShort(item.nextFollowUpAt!)}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: overdue ? AppColors.danger : AppColors.primary,
-                          fontWeight:
-                              overdue ? FontWeight.w700 : FontWeight.w600,
-                        ),
+                  ),
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 5,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.calendar_today_rounded,
+                            size: 12,
+                            color: AppColors.textMuted,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              'Date: ${DateRangeBar.formatShort(item.scheduledAt)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.textMuted,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                  ],
+                      if (item.nextFollowUpAt != null)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              overdue
+                                  ? Icons.event_busy_rounded
+                                  : Icons.event_available_rounded,
+                              size: 13,
+                              color:
+                                  overdue ? AppColors.danger : AppColors.primary,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                overdue
+                                    ? 'Overdue • ${DateRangeBar.formatShort(item.nextFollowUpAt!)}'
+                                    : 'Next Follow-up: ${DateRangeBar.formatShort(item.nextFollowUpAt!)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: overdue
+                                      ? AppColors.danger
+                                      : AppColors.primary,
+                                  fontWeight: overdue
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
                 if (showReminderAction && onSendReminder != null) ...[
                   const SizedBox(height: 10),
-                  SizedBox(
+                  Container(
+                    padding: const EdgeInsets.only(top: 9),
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        top: BorderSide(color: AppColors.divider),
+                      ),
+                    ),
                     width: double.infinity,
                     child: Wrap(
                       spacing: 8,
@@ -1049,7 +1257,7 @@ class _FollowUpItemCard extends StatelessWidget {
                           onPressed: onSendReminder,
                           icon: const Icon(
                             Icons.notifications_active_outlined,
-                            size: 15,
+                            size: 14.5,
                           ),
                           label: Text(
                             item.reminderSentAt != null
@@ -1068,13 +1276,13 @@ class _FollowUpItemCard extends StatelessWidget {
                                   AppColors.warningText.withValues(alpha: 0.4),
                             ),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
+                              horizontal: 11,
+                              vertical: 6.5,
                             ),
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(9),
                             ),
                           ),
                         ),
@@ -1085,11 +1293,6 @@ class _FollowUpItemCard extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ],
-    ),
-  ),
-),
         ),
       ),
     );
@@ -1107,26 +1310,78 @@ class _FollowUpItemCard extends StatelessWidget {
   }
 }
 
+class _FuStatColumn extends StatelessWidget {
+  const _FuStatColumn({
+    required this.count,
+    required this.label,
+    required this.color,
+  });
+
+  final int count;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            '$count',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: color,
+              height: 1.1,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _MetaPill extends StatelessWidget {
-  const _MetaPill({required this.label});
+  const _MetaPill({required this.label, this.icon});
 
   final String label;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 3.5),
       decoration: BoxDecoration(
-        color: AppColors.primarySoft,
-        borderRadius: BorderRadius.circular(6),
+        color: AppColors.divider,
+        borderRadius: BorderRadius.circular(20),
       ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: AppColors.primary,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11.5, color: AppColors.textSecondary),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1169,6 +1424,9 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
           orElse: () => widget.initialItem,
         );
         final overdue = item.isOverdue;
+        final (badgeBg, badgeText) = _FollowUpItemCard._statusColors(item.status);
+        final title =
+            item.companyName.isNotEmpty ? item.companyName : item.leadName;
 
         return Scaffold(
           backgroundColor: AppColors.background,
@@ -1176,6 +1434,10 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
             backgroundColor: AppColors.surface,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Container(height: 1, color: AppColors.divider),
+            ),
             leading: IconButton(
               tooltip: 'Back',
               onPressed: () {
@@ -1201,34 +1463,87 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
               children: [
+                // Hero card
                 Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: overdue
-                          ? AppColors.danger.withValues(alpha: 0.45)
-                          : AppColors.border,
+                    gradient: LinearGradient(
+                      colors: overdue
+                          ? const [Color(0xFF7F1D1D), Color(0xFFB91C1C)]
+                          : const [AppColors.navyBlue, Color(0xFF006D77)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: (overdue
+                                ? AppColors.danger
+                                : AppColors.navyBlue)
+                            .withValues(alpha: 0.22),
+                        blurRadius: 18,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        item.companyName.isNotEmpty
-                            ? item.companyName
-                            : item.leadName,
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              _fuInitials(title),
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  style: const TextStyle(
+                                    fontSize: 18.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Client: ${item.leadName} • Followed By ${item.employeeName}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white.withValues(alpha: 0.85),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 14),
                       Wrap(
                         spacing: 6,
-                        runSpacing: 4,
+                        runSpacing: 6,
                         children: [
                           if (overdue)
                             Container(
@@ -1237,7 +1552,7 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.danger.withValues(alpha: 0.14),
+                                color: Colors.white,
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: const Text(
@@ -1255,7 +1570,7 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.infoBg,
+                              color: Colors.white.withValues(alpha: 0.18),
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
@@ -1263,7 +1578,7 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.infoText,
+                                color: Colors.white,
                               ),
                             ),
                           ),
@@ -1273,41 +1588,142 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Column(
-                    children: [
-                      _DetailRow('Client Name', item.leadName),
-                      _DetailRow('Company Name', item.companyName),
-                      _DetailRow('Status', item.status),
-                      _DetailRow(
-                        'Next Follow-up',
-                        item.nextFollowUpAt != null
+                // Key dates row
+                Row(
+                  children: [
+                    Expanded(
+                      child: _DateHighlightCard(
+                        icon: Icons.calendar_today_rounded,
+                        label: 'Date',
+                        value: DateRangeBar.formatShort(item.scheduledAt),
+                        accent: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _DateHighlightCard(
+                        icon: overdue
+                            ? Icons.event_busy_rounded
+                            : Icons.event_available_rounded,
+                        label: 'Next Follow-up',
+                        value: item.nextFollowUpAt != null
                             ? DateRangeBar.formatShort(item.nextFollowUpAt!)
                             : '—',
+                        accent: overdue
+                            ? AppColors.danger
+                            : (item.nextFollowUpAt != null
+                                ? AppColors.accentGreenDark
+                                : AppColors.textMuted),
+                        highlightDanger: overdue,
                       ),
-                      _DetailRow('Followed By', item.employeeName),
-                      _DetailRow('Client Email', item.clientEmail ?? '—'),
-                      _DetailRow('Client Phone', item.clientPhone ?? '—'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                // Client & contact section
+                _FuSectionCard(
+                  title: 'Client & Contact',
+                  icon: Icons.person_outline_rounded,
+                  child: Column(
+                    children: [
                       _DetailRow(
-                        'Date',
-                        DateRangeBar.formatShort(item.scheduledAt),
+                        'Client Name',
+                        item.leadName,
+                        icon: Icons.person_outline_rounded,
                       ),
-                      _DetailRow('Remarks', item.remarks ?? '—'),
-                      _DetailRow('Enquiry', item.enquiry ?? '—'),
-                      _DetailRow('Port', item.port ?? '—'),
-                      _DetailRow('Credit Period', item.creditPeriod ?? '—'),
+                      _DetailRow(
+                        'Company Name',
+                        item.companyName,
+                        icon: Icons.business_outlined,
+                      ),
+                      _DetailRow(
+                        'Followed By',
+                        item.employeeName,
+                        icon: Icons.badge_outlined,
+                      ),
+                      _DetailRow(
+                        'Client Email',
+                        item.clientEmail ?? '—',
+                        icon: Icons.mail_outline_rounded,
+                      ),
+                      _DetailRow(
+                        'Client Phone',
+                        item.clientPhone ?? '—',
+                        icon: Icons.phone_outlined,
+                        showDivider: false,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // Shipment & status section
+                _FuSectionCard(
+                  title: 'Follow-up Summary',
+                  icon: Icons.local_shipping_outlined,
+                  child: Column(
+                    children: [
+                      _DetailRow(
+                        'Status',
+                        item.status,
+                        valueColor: badgeText,
+                        icon: Icons.flag_outlined,
+                      ),
+                      _DetailRow(
+                        'Enquiry',
+                        item.enquiry ?? '—',
+                        icon: Icons.category_outlined,
+                      ),
+                      _DetailRow(
+                        'Port',
+                        item.port ?? '—',
+                        icon: Icons.anchor_rounded,
+                      ),
+                      _DetailRow(
+                        'Credit Period',
+                        item.creditPeriod ?? '—',
+                        icon: Icons.account_balance_wallet_outlined,
+                        showDivider: item.reminderSentAt != null,
+                      ),
                       if (item.reminderSentAt != null)
                         _DetailRow(
                           'Reminder Sent',
                           '${item.reminderCount}x (${DateRangeBar.formatShort(item.reminderSentAt!)})',
+                          icon: Icons.notifications_active_outlined,
+                          valueColor: AppColors.infoText,
+                          showDivider: false,
                         ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // Remarks card
+                _FuSectionCard(
+                  title: 'Remarks',
+                  icon: Icons.sticky_note_2_outlined,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(12),
+                      border: const Border(
+                        left: BorderSide(color: AppColors.primary, width: 3),
+                      ),
+                    ),
+                    child: Text(
+                      (item.remarks != null && item.remarks!.isNotEmpty)
+                          ? item.remarks!
+                          : '—',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
                   ),
                 ),
                 if (!item.isMine && !item.isCompleted) ...[
@@ -1317,22 +1733,52 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
                     decoration: BoxDecoration(
                       color: AppColors.surface,
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(
+                        color: AppColors.warningText.withValues(alpha: 0.35),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.warningText.withValues(alpha: 0.06),
+                          blurRadius: 12,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Send Reminder to ${item.employeeName}',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
+                        Row(
+                          children: [
+                            Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                color: AppColors.warningBg,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: const Icon(
+                                Icons.notifications_active_outlined,
+                                size: 17,
+                                color: AppColors.warningText,
+                              ),
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                'Send Reminder to ${item.employeeName}',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                         TextField(
                           controller: _noteCtrl,
+                          maxLines: 2,
                           decoration: InputDecoration(
                             hintText:
                                 'Reminder message for ${item.employeeName} (optional)',
@@ -1345,21 +1791,28 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 12,
-                              vertical: 10,
+                              vertical: 11,
                             ),
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(12),
                               borderSide:
                                   const BorderSide(color: AppColors.border),
                             ),
                             enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(12),
                               borderSide:
                                   const BorderSide(color: AppColors.border),
                             ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: AppColors.warningText,
+                                width: 1.3,
+                              ),
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton.icon(
@@ -1388,7 +1841,7 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
                               backgroundColor: AppColors.warningText,
                               foregroundColor: Colors.white,
                               elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              padding: const EdgeInsets.symmetric(vertical: 13),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
@@ -1408,25 +1861,182 @@ class _FollowUpDetailsScreenState extends State<_FollowUpDetailsScreen> {
   }
 }
 
-class _DetailRow extends StatelessWidget {
-  const _DetailRow(this.label, this.value);
+class _FuSectionCard extends StatelessWidget {
+  const _FuSectionCard({
+    required this.title,
+    required this.icon,
+    required this.child,
+  });
 
-  final String label;
-  final String value;
+  final String title;
+  final IconData icon;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyBlue.withValues(alpha: 0.03),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoft,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, size: 16, color: AppColors.primary),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 11),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _DateHighlightCard extends StatelessWidget {
+  const _DateHighlightCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.accent,
+    this.highlightDanger = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color accent;
+  final bool highlightDanger;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: highlightDanger
+            ? AppColors.danger.withValues(alpha: 0.07)
+            : AppColors.surface,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: accent.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 17, color: accent),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: accent == AppColors.textMuted
+                        ? AppColors.textSecondary
+                        : AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow(
+    this.label,
+    this.value, {
+    this.icon,
+    this.valueColor,
+    this.showDivider = true,
+  });
+
+  final String label;
+  final String value;
+  final IconData? icon;
+  final Color? valueColor;
+  final bool showDivider;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        border: showDivider
+            ? const Border(bottom: BorderSide(color: AppColors.divider))
+            : null,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (icon != null) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(icon, size: 15.5, color: AppColors.textMuted),
+            ),
+            const SizedBox(width: 9),
+          ],
           SizedBox(
-            width: 112,
+            width: 100,
             child: Text(
               label,
               style: const TextStyle(
-                fontSize: 12.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: AppColors.textMuted,
               ),
@@ -1435,10 +2045,10 @@ class _DetailRow extends StatelessWidget {
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w600,
+                color: valueColor ?? AppColors.textPrimary,
               ),
             ),
           ),

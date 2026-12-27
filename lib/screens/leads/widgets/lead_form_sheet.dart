@@ -4,24 +4,31 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_dot_loader.dart';
+import '../../../models/lead_draft_model.dart';
 import '../../../models/lead_form_field_model.dart';
 import '../../../models/lead_model.dart';
 import '../../../providers/dashboard_provider.dart';
 import '../../../providers/lead_provider.dart';
 import '../../../providers/profile_provider.dart';
+import '../../../services/location_service.dart';
 import '../../dashboard/widgets/date_range_bar.dart';
 
 /// Centered dialog form matching the "Add lead" dialog in the uploaded screenshot,
 /// extended with Lead Level (High / Medium / Low), Next Follow-up Date, and Notes.
 class LeadFormSheet extends StatefulWidget {
-  const LeadFormSheet({super.key, this.lead});
+  const LeadFormSheet({super.key, this.lead, this.draft});
 
   final LeadModel? lead;
+  final LeadDraftModel? draft;
 
-  static Future<void> show(BuildContext context, {LeadModel? lead}) {
+  static Future<void> show(
+    BuildContext context, {
+    LeadModel? lead,
+    LeadDraftModel? draft,
+  }) {
     return showDialog<void>(
       context: context,
-      builder: (_) => LeadFormSheet(lead: lead),
+      builder: (_) => LeadFormSheet(lead: lead, draft: draft),
     );
   }
 
@@ -36,8 +43,12 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
   late final TextEditingController _emailCtrl;
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _addressCtrl;
+  late final TextEditingController _locationAddressCtrl;
+  late final TextEditingController _latitudeCtrl;
+  late final TextEditingController _longitudeCtrl;
   late final TextEditingController _remarksCtrl;
   late final TextEditingController _followUpNotesCtrl;
+  late final TextEditingController _quickActionNoteCtrl;
   final Map<String, TextEditingController> _customCtrls = {};
   late String _status;
   late String _leadLevel;
@@ -45,34 +56,118 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
   TimeOfDay _nextFollowUpTime = const TimeOfDay(hour: 10, minute: 0);
 
   bool _isScanning = false;
+  bool _isSavingDraft = false;
+  bool _isFetchingLocation = false;
+  bool _hasQuotationMeeting = false;
+  bool _markInstantQuotation = true;
+  bool _markMeeting = false;
+  String? _locationError;
+  String? _submitError;
 
   bool get _isEdit => widget.lead != null;
+  bool get _isDraft => widget.draft != null;
+
+  String _initialCustomValue(LeadModel? lead, LeadFormFieldModel field) {
+    final draft = widget.draft;
+    if (draft != null) {
+      final fromDraft = draft.customFieldValues[field.id];
+      if (fromDraft != null) return fromDraft;
+      final key = field.fieldKey;
+      if (key != null && key.isNotEmpty) {
+        return draft.customFieldValues[key] ?? '';
+      }
+      return '';
+    }
+    if (lead == null) return '';
+    final byId = lead.customFieldValues[field.id];
+    if (byId != null) return byId;
+    final key = field.fieldKey;
+    if (key != null && key.isNotEmpty) {
+      return lead.customFieldValues[key] ?? '';
+    }
+    return '';
+  }
 
   @override
   void initState() {
     super.initState();
     final lead = widget.lead;
-    _companyCtrl = TextEditingController(text: lead?.companyName ?? '');
-    _contactCtrl = TextEditingController(text: lead?.name ?? '');
-    _emailCtrl = TextEditingController(text: lead?.email ?? '');
-    _phoneCtrl = TextEditingController(text: lead?.phone ?? '');
-    _addressCtrl = TextEditingController(text: lead?.address ?? '');
-    _remarksCtrl = TextEditingController(text: lead?.notes ?? '');
-    _followUpNotesCtrl = TextEditingController(
-      text: lead?.followUpNotes ?? '',
+    final draft = widget.draft;
+    _companyCtrl = TextEditingController(
+      text: draft?.companyName ?? lead?.companyName ?? '',
     );
+    _contactCtrl = TextEditingController(
+      text: draft?.contactName ?? lead?.name ?? '',
+    );
+    _emailCtrl = TextEditingController(
+      text: draft?.email ?? lead?.email ?? '',
+    );
+    _phoneCtrl = TextEditingController(
+      text: draft?.phone ?? lead?.phone ?? '',
+    );
+    _addressCtrl = TextEditingController(
+      text: draft?.address ?? lead?.address ?? '',
+    );
+    _locationAddressCtrl = TextEditingController(
+      text: draft?.locationAddress ?? lead?.locationAddress ?? '',
+    );
+    _latitudeCtrl = TextEditingController(
+      text: draft?.latitude ?? lead?.latitude?.toString() ?? '',
+    );
+    _longitudeCtrl = TextEditingController(
+      text: draft?.longitude ?? lead?.longitude?.toString() ?? '',
+    );
+    _remarksCtrl = TextEditingController(
+      text: draft?.remarks ?? lead?.notes ?? '',
+    );
+    _followUpNotesCtrl = TextEditingController(
+      text: draft?.followUpNotes ?? lead?.followUpNotes ?? '',
+    );
+    _quickActionNoteCtrl = TextEditingController();
     final customFields = context.read<LeadProvider>().activeFormFields;
     for (final field in customFields) {
       _customCtrls[field.id] = TextEditingController(
-        text: lead?.customFieldValues[field.id] ?? '',
+        text: _initialCustomValue(lead, field),
       );
     }
-    _status = lead?.status ?? 'New';
-    _leadLevel = lead?.leadLevel ?? 'Medium';
-    _nextFollowUpDate = lead?.nextFollowUpAt;
-    if (lead?.nextFollowUpAt != null) {
-      _nextFollowUpTime = TimeOfDay.fromDateTime(lead!.nextFollowUpAt!);
+    _status = draft?.status ?? lead?.status ?? 'New';
+    _leadLevel = draft?.leadLevel ?? lead?.leadLevel ?? 'Medium';
+    _nextFollowUpDate = draft?.nextFollowUpAt ?? lead?.nextFollowUpAt;
+    if (_nextFollowUpDate != null) {
+      _nextFollowUpTime = TimeOfDay.fromDateTime(_nextFollowUpDate!);
     }
+    if (!_isEdit &&
+        _latitudeCtrl.text.trim().isEmpty &&
+        _longitudeCtrl.text.trim().isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _fetchCurrentLocation(overwriteAddress: false);
+      });
+    }
+  }
+
+  Future<void> _fetchCurrentLocation({bool overwriteAddress = true}) async {
+    if (_isFetchingLocation) return;
+    setState(() {
+      _isFetchingLocation = true;
+      _locationError = null;
+    });
+    final result = await LocationService.fetchCurrentLocation();
+    if (!mounted) return;
+    setState(() {
+      _isFetchingLocation = false;
+      if (result.isSuccess) {
+        _latitudeCtrl.text = result.latitude!.toStringAsFixed(6);
+        _longitudeCtrl.text = result.longitude!.toStringAsFixed(6);
+        if (result.address != null &&
+            result.address!.isNotEmpty &&
+            (overwriteAddress || _locationAddressCtrl.text.trim().isEmpty)) {
+          _locationAddressCtrl.text = result.address!;
+        }
+      } else {
+        _locationError = result.errorMessage;
+      }
+    });
   }
 
   @override
@@ -82,8 +177,12 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _addressCtrl.dispose();
+    _locationAddressCtrl.dispose();
+    _latitudeCtrl.dispose();
+    _longitudeCtrl.dispose();
     _remarksCtrl.dispose();
     _followUpNotesCtrl.dispose();
+    _quickActionNoteCtrl.dispose();
     for (final ctrl in _customCtrls.values) {
       ctrl.dispose();
     }
@@ -94,7 +193,7 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
     return _customCtrls.putIfAbsent(
       field.id,
       () => TextEditingController(
-        text: widget.lead?.customFieldValues[field.id] ?? '',
+        text: _initialCustomValue(widget.lead, field),
       ),
     );
   }
@@ -150,6 +249,7 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _submitError = null);
     final leadProvider = context.read<LeadProvider>();
     final dashboardProvider = context.read<DashboardProvider>();
     final userName = context.read<ProfileProvider>().profile.name;
@@ -163,9 +263,27 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
       final val = _customCtrls[field.id]?.text.trim() ?? '';
       if (val.isEmpty) {
         customValues.remove(field.id);
+        if (field.fieldKey != null) customValues.remove(field.fieldKey);
       } else {
         customValues[field.id] = val;
+        if (field.fieldKey != null) customValues.remove(field.fieldKey);
       }
+    }
+
+    final parsedLat = double.tryParse(_latitudeCtrl.text.trim());
+    final parsedLng = double.tryParse(_longitudeCtrl.text.trim());
+    final locAddress = _locationAddressCtrl.text.trim();
+
+    var finalRemarks = _remarksCtrl.text.trim();
+    if (!_isEdit && _hasQuotationMeeting) {
+      final tags = <String>[
+        if (_markInstantQuotation) 'Instant Quotation',
+        if (_markMeeting) 'Meeting',
+      ];
+      final quickNote = _quickActionNoteCtrl.text.trim();
+      final prefix = tags.isNotEmpty ? '[${tags.join(', ')}]' : '[Action]';
+      final combined = quickNote.isNotEmpty ? '$prefix $quickNote' : prefix;
+      finalRemarks = finalRemarks.isEmpty ? combined : '$finalRemarks\n$combined';
     }
 
     final bool ok;
@@ -179,9 +297,10 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
           address: _addressCtrl.text.trim().isEmpty
               ? null
               : _addressCtrl.text.trim(),
-          notes: _remarksCtrl.text.trim().isEmpty
-              ? null
-              : _remarksCtrl.text.trim(),
+          latitude: parsedLat,
+          longitude: parsedLng,
+          locationAddress: locAddress.isEmpty ? null : locAddress,
+          notes: finalRemarks.isEmpty ? null : finalRemarks,
           leadLevel: _leadLevel,
           nextFollowUpAt: _nextFollowUpDate,
           clearNextFollowUpAt: _nextFollowUpDate == null,
@@ -199,7 +318,10 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
         phone: _phoneCtrl.text,
         email: _emailCtrl.text,
         address: _addressCtrl.text,
-        remarks: _remarksCtrl.text,
+        latitude: parsedLat,
+        longitude: parsedLng,
+        locationAddress: locAddress.isEmpty ? null : locAddress,
+        remarks: finalRemarks,
         leadLevel: _leadLevel,
         nextFollowUpAt: _nextFollowUpDate,
         followUpNotes: _followUpNotesCtrl.text,
@@ -211,6 +333,10 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
 
     if (!mounted) return;
     if (ok) {
+      if (!_isEdit && widget.draft != null) {
+        await leadProvider.deleteDraft(widget.draft!.id);
+        if (!mounted) return;
+      }
       await dashboardProvider.loadDashboard();
       if (!mounted) return;
       navigator.pop();
@@ -219,7 +345,74 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
           content: Text(_isEdit ? 'Lead updated' : 'Lead added successfully'),
         ),
       );
+    } else {
+      setState(
+        () => _submitError =
+            leadProvider.leadsError ?? 'Failed to save lead. Please try again.',
+      );
     }
+  }
+
+  Future<void> _saveAsDraft() async {
+    setState(() {
+      _isSavingDraft = true;
+      _submitError = null;
+    });
+    final leadProvider = context.read<LeadProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+
+    final customValues = <String, String>{};
+    for (final field in leadProvider.activeFormFields) {
+      final val = _customCtrls[field.id]?.text.trim() ?? '';
+      if (val.isNotEmpty) {
+        customValues[field.id] = val;
+      }
+    }
+
+    final draft = LeadDraftModel(
+      id: widget.draft?.id ?? 'draft_${DateTime.now().microsecondsSinceEpoch}',
+      updatedAt: DateTime.now(),
+      companyName: _companyCtrl.text.trim(),
+      contactName: _contactCtrl.text.trim(),
+      email: _emailCtrl.text.trim(),
+      phone: _phoneCtrl.text.trim(),
+      address: _addressCtrl.text.trim(),
+      locationAddress: _locationAddressCtrl.text.trim(),
+      latitude: _latitudeCtrl.text.trim(),
+      longitude: _longitudeCtrl.text.trim(),
+      remarks: _remarksCtrl.text.trim(),
+      followUpNotes: _followUpNotesCtrl.text.trim(),
+      leadLevel: _leadLevel,
+      status: _status,
+      nextFollowUpAt: _nextFollowUpDate,
+      customFieldValues: Map<String, String>.unmodifiable(customValues),
+    );
+
+    await leadProvider.saveDraft(draft);
+    if (!mounted) return;
+    setState(() => _isSavingDraft = false);
+    navigator.pop();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(_isDraft ? 'Draft updated' : 'Saved to drafts'),
+        backgroundColor: AppColors.warningText,
+      ),
+    );
+  }
+
+  Future<void> _deleteCurrentDraft() async {
+    final draft = widget.draft;
+    if (draft == null) return;
+    final leadProvider = context.read<LeadProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    await leadProvider.deleteDraft(draft.id);
+    if (!mounted) return;
+    navigator.pop();
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Draft deleted')),
+    );
   }
 
   Future<void> _onScanVisitingCard() async {
@@ -331,26 +524,63 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
           maxHeight: MediaQuery.of(context).size.height * 0.88,
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-          child: SingleChildScrollView(
-            child: Form(
-              key: _formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          _isEdit ? 'Edit lead' : 'Add lead',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _isEdit
+                                    ? 'Edit lead'
+                                    : (_isDraft ? 'Resume draft' : 'Add lead'),
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            if (_isDraft) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.warningBg,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Text(
+                                  'Draft',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.warningText,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
+                      if (_isDraft)
+                        IconButton(
+                          tooltip: 'Delete draft',
+                          onPressed: _deleteCurrentDraft,
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            color: AppColors.danger,
+                          ),
+                        ),
                       IconButton(
                         tooltip: 'Close',
                         onPressed: () => Navigator.of(context).pop(),
@@ -358,7 +588,13 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
                       ),
                     ],
                   ),
-                  if (!_isEdit) ...[
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!_isEdit) ...[
                     const SizedBox(height: 4),
                     Wrap(
                       spacing: 10,
@@ -505,6 +741,126 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
                     maxLines: 2,
                     textInputAction: TextInputAction.next,
                     decoration: _inputDecoration('Enter address'),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Expanded(child: _FieldLabel('Location Address')),
+                      TextButton.icon(
+                        onPressed: _isFetchingLocation
+                            ? null
+                            : () =>
+                                _fetchCurrentLocation(overwriteAddress: true),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: _isFetchingLocation
+                            ? const SizedBox(
+                                width: 13,
+                                height: 13,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.my_location_rounded,
+                                size: 15,
+                                color: AppColors.primary,
+                              ),
+                        label: Text(
+                          _isFetchingLocation
+                              ? 'Fetching...'
+                              : 'Use Current Location',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_locationError != null) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        _locationError!,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.warningText,
+                        ),
+                      ),
+                    ),
+                  ],
+                  TextFormField(
+                    controller: _locationAddressCtrl,
+                    textInputAction: TextInputAction.next,
+                    decoration: _inputDecoration('Enter location address'),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _FieldLabel('Latitude'),
+                            TextFormField(
+                              controller: _latitudeCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                                signed: true,
+                              ),
+                              textInputAction: TextInputAction.next,
+                              decoration: _inputDecoration('e.g. 13.0827'),
+                              validator: (v) {
+                                final t = (v ?? '').trim();
+                                if (t.isEmpty) return null;
+                                if (double.tryParse(t) == null) {
+                                  return 'Invalid latitude';
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _FieldLabel('Longitude'),
+                            TextFormField(
+                              controller: _longitudeCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                                signed: true,
+                              ),
+                              textInputAction: TextInputAction.next,
+                              decoration: _inputDecoration('e.g. 80.2707'),
+                              validator: (v) {
+                                final t = (v ?? '').trim();
+                                if (t.isEmpty) return null;
+                                if (double.tryParse(t) == null) {
+                                  return 'Invalid longitude';
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   const _FieldLabel('Remarks'),
@@ -655,33 +1011,256 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
                     const SizedBox(height: 16),
                     ..._buildDynamicFieldSections(provider.activeFormFields),
                   ],
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 46,
-                    child: ElevatedButton(
-                      onPressed: provider.isSaving ? null : _submit,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: provider.isSaving
-                          ? const AppDotLoader.button()
-                          : Text(
-                              _isEdit ? 'Save Changes' : 'Save Lead',
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+                  if (_submitError != null && _submitError!.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.danger.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppColors.danger.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            size: 18,
+                            color: AppColors.danger,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _submitError!,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.danger,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  if (!_isEdit) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _hasQuotationMeeting
+                            ? AppColors.infoBg
+                            : AppColors.background,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _hasQuotationMeeting
+                              ? AppColors.primary.withValues(alpha: 0.4)
+                              : AppColors.border,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => setState(
+                              () => _hasQuotationMeeting =
+                                  !_hasQuotationMeeting,
+                            ),
+                            child: Row(
+                              children: [
+                                Checkbox(
+                                  value: _hasQuotationMeeting,
+                                  onChanged: (val) => setState(
+                                    () => _hasQuotationMeeting = val ?? false,
+                                  ),
+                                  activeColor: AppColors.primary,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                const SizedBox(width: 4),
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Instant Quotation / Meeting',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Check to add quotation send or meeting note',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_hasQuotationMeeting) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                FilterChip(
+                                  label: const Text(
+                                    'Instant Quotation',
+                                    style: TextStyle(fontSize: 11.5),
+                                  ),
+                                  selected: _markInstantQuotation,
+                                  onSelected: (val) => setState(
+                                    () => _markInstantQuotation = val,
+                                  ),
+                                  selectedColor: AppColors.successBg,
+                                  checkmarkColor: AppColors.accentGreenDark,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                FilterChip(
+                                  label: const Text(
+                                    'Meeting',
+                                    style: TextStyle(fontSize: 11.5),
+                                  ),
+                                  selected: _markMeeting,
+                                  onSelected: (val) =>
+                                      setState(() => _markMeeting = val),
+                                  selectedColor: AppColors.warningBg,
+                                  checkmarkColor: AppColors.warningText,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            TextFormField(
+                              controller: _quickActionNoteCtrl,
+                              maxLines: 2,
+                              textInputAction: TextInputAction.done,
+                              decoration: _inputDecoration(
+                                'Enter quotation / meeting note...',
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_isEdit)
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: ElevatedButton(
+                        onPressed: provider.isSaving ? null : _submit,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: provider.isSaving
+                            ? const AppDotLoader.button()
+                            : const Text(
+                                'Save Changes',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                      ),
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 46,
+                            child: OutlinedButton.icon(
+                              onPressed: (provider.isSaving || _isSavingDraft)
+                                  ? null
+                                  : _saveAsDraft,
+                              icon: const Icon(
+                                Icons.save_outlined,
+                                size: 17,
+                              ),
+                              label: Text(
+                                _isDraft ? 'Update Draft' : 'Save as Draft',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.warningText,
+                                backgroundColor: AppColors.warningBg,
+                                side: BorderSide(
+                                  color: AppColors.warningText.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: SizedBox(
+                            height: 46,
+                            child: ElevatedButton(
+                              onPressed: (provider.isSaving || _isSavingDraft)
+                                  ? null
+                                  : _submit,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: provider.isSaving
+                                  ? const AppDotLoader.button()
+                                  : const Text(
+                                      'Save Lead',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+              ],
             ),
           ),
         ),
@@ -779,12 +1358,24 @@ class _LeadFormSheetState extends State<LeadFormSheet> {
           _FieldLabel(field.name, isRequired: field.isRequired),
           DropdownButtonFormField<String>(
             initialValue: currentVal,
+            isExpanded: true,
             decoration: _inputDecoration('Select ${field.name}'),
+            hint: Text(
+              'Select ${field.name}',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textMuted,
+              ),
+            ),
             items: field.options
                 .map(
                   (opt) => DropdownMenuItem<String>(
                     value: opt.value,
-                    child: Text(opt.label),
+                    child: Text(
+                      opt.label,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 )
                 .toList(),

@@ -296,6 +296,33 @@ class _EmployeeScreenState extends State<EmployeeScreen> {
                     padding: EdgeInsets.all(28),
                     child: Center(child: AppDotLoader()),
                   )
+                else if (provider.errorMessage != null &&
+                    provider.errorMessage!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 28,
+                      horizontal: 16,
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          provider.errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: provider.loadEmployees,
+                          icon: const Icon(Icons.refresh_rounded, size: 17),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  )
                 else if (employees.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 32, horizontal: 16),

@@ -65,6 +65,7 @@ class EmployeeProvider extends ChangeNotifier {
   bool get isGridView => _isGridView;
   bool get isLoading => _isLoading;
   bool get isSaving => _isSaving;
+  bool get hasTokens => _repository.hasTokens;
   String? get errorMessage => _errorMessage;
 
   int get activeCount => _employees.where((e) => e.isActive).length;
@@ -180,6 +181,7 @@ class EmployeeProvider extends ChangeNotifier {
     required String email,
     required String phone,
     required bool isActive,
+    String? password,
     String role = 'Sales Executive',
     String? department,
     String? address,
@@ -196,6 +198,7 @@ class EmployeeProvider extends ChangeNotifier {
         email: email,
         phone: phone,
         isActive: isActive,
+        password: password,
         role: role,
         department: department,
         address: address,

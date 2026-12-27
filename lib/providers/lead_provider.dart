@@ -1,12 +1,17 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/utils/app_logger.dart';
 import '../models/followup_model.dart';
+import '../models/lead_draft_model.dart';
 import '../models/lead_form_field_model.dart';
 import '../models/lead_model.dart';
 import '../services/api_client.dart';
+import '../services/location_service.dart';
 import '../services/sales_repository.dart';
 
 /// Manages Leads CRUD, search, multi-select delete, follow-ups, and Lead Settings.
@@ -15,7 +20,10 @@ class LeadProvider extends ChangeNotifier {
 
   final SalesRepository _repository;
 
+  static const String _draftsStorageKey = 'sales_app_lead_drafts';
+
   List<LeadModel> _leads = const [];
+  List<LeadDraftModel> _drafts = const [];
   List<LeadModel> _myLeads = const [];
   List<LeadModel> _teamLeads = const [];
   List<FollowUpModel> _followUps = const [];
@@ -64,6 +72,7 @@ class LeadProvider extends ChangeNotifier {
   ];
 
   List<LeadModel> get leads => List.unmodifiable(_leads);
+  List<LeadDraftModel> get drafts => List.unmodifiable(_drafts);
   List<LeadModel> get myLeads => List.unmodifiable(_myLeads);
   List<LeadModel> get teamLeads => List.unmodifiable(_teamLeads);
   List<FollowUpModel> get followUps => List.unmodifiable(_followUps);
@@ -224,6 +233,8 @@ class LeadProvider extends ChangeNotifier {
   List<String> get leadSources => List.unmodifiable(_leadSources);
   bool get isLoading => _isLoading;
   bool get isSaving => _isSaving;
+  DistanceCheckResult? get lastFollowUpDistanceCheck =>
+      _repository.lastFollowUpDistanceCheck;
   String? get selectedStatusFilter => _selectedStatusFilter;
 
   List<LeadModel> get filteredLeads {
@@ -270,6 +281,7 @@ class LeadProvider extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+      unawaited(loadDrafts());
     }
   }
 
@@ -293,6 +305,61 @@ class LeadProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<void> loadDrafts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_draftsStorageKey);
+      if (raw == null || raw.trim().isEmpty) {
+        _drafts = const [];
+      } else {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          _drafts = decoded
+              .whereType<Map>()
+              .map(
+                (item) => LeadDraftModel.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList();
+        }
+      }
+      notifyListeners();
+    } catch (e) {
+      AppLogger.w('LeadProvider.loadDrafts skipped/failed: $e');
+    }
+  }
+
+  Future<void> _persistDrafts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(_drafts.map((d) => d.toJson()).toList());
+      await prefs.setString(_draftsStorageKey, encoded);
+    } catch (e) {
+      AppLogger.w('LeadProvider._persistDrafts skipped/failed: $e');
+    }
+  }
+
+  Future<LeadDraftModel> saveDraft(LeadDraftModel draft) async {
+    final next = List<LeadDraftModel>.from(_drafts);
+    final idx = next.indexWhere((d) => d.id == draft.id);
+    if (idx != -1) {
+      next[idx] = draft;
+    } else {
+      next.insert(0, draft);
+    }
+    _drafts = next;
+    notifyListeners();
+    await _persistDrafts();
+    return draft;
+  }
+
+  Future<void> deleteDraft(String draftId) async {
+    _drafts = _drafts.where((d) => d.id != draftId).toList();
+    notifyListeners();
+    await _persistDrafts();
   }
 
   Future<bool> loadMyLeads() async {
@@ -740,6 +807,9 @@ class LeadProvider extends ChangeNotifier {
     String? status,
     String employeeName = 'Win Web',
     bool isReschedule = false,
+    String? latitude,
+    String? longitude,
+    String? locationAddress,
   }) async {
     _isSaving = true;
     notifyListeners();
@@ -751,6 +821,9 @@ class LeadProvider extends ChangeNotifier {
         status: status,
         employeeName: employeeName,
         isReschedule: isReschedule,
+        latitude: latitude,
+        longitude: longitude,
+        locationAddress: locationAddress,
       );
       _leads = await _repository.fetchLeads(status: _selectedStatusFilter);
       _followUps = await _repository.fetchFollowUps();
@@ -765,12 +838,21 @@ class LeadProvider extends ChangeNotifier {
     if (_selectedIds.isEmpty) return 0;
     final ids = _selectedIds.toList();
     _isSaving = true;
+    _leadsError = null;
     notifyListeners();
     try {
       await _repository.deleteLeads(ids);
       _selectedIds.clear();
       _leads = await _repository.fetchLeads(status: _selectedStatusFilter);
       return ids.length;
+    } on ApiException catch (e) {
+      _leadsError = e.message;
+      AppLogger.w('LeadProvider.deleteSelected ApiException: ${e.message}');
+      return 0;
+    } catch (e, st) {
+      _leadsError = 'Failed to delete leads: $e';
+      AppLogger.e('LeadProvider.deleteSelected failed', e, st);
+      return 0;
     } finally {
       _isSaving = false;
       notifyListeners();
@@ -779,12 +861,21 @@ class LeadProvider extends ChangeNotifier {
 
   Future<bool> deleteSingle(String id) async {
     _isSaving = true;
+    _leadsError = null;
     notifyListeners();
     try {
       await _repository.deleteLeads([id]);
       _selectedIds.remove(id);
       _leads = await _repository.fetchLeads(status: _selectedStatusFilter);
       return true;
+    } on ApiException catch (e) {
+      _leadsError = e.message;
+      AppLogger.w('LeadProvider.deleteSingle ApiException: ${e.message}');
+      return false;
+    } catch (e, st) {
+      _leadsError = 'Failed to delete lead: $e';
+      AppLogger.e('LeadProvider.deleteSingle failed', e, st);
+      return false;
     } finally {
       _isSaving = false;
       notifyListeners();

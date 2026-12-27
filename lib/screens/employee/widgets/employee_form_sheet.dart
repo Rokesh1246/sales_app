@@ -46,14 +46,17 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
   late final TextEditingController _firstNameCtrl;
   late final TextEditingController _lastNameCtrl;
   late final TextEditingController _emailCtrl;
+  late final TextEditingController _passwordCtrl;
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _departmentCtrl;
   late final TextEditingController _addressCtrl;
   late final TextEditingController _avatarUrlCtrl;
   late String _role;
   late bool _isActive;
+  bool _obscurePassword = true;
   Uint8List? _avatarBytes;
   bool _avatarCleared = false;
+  String? _submitError;
 
   bool get _isEdit => widget.employee != null;
 
@@ -64,6 +67,7 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
     _firstNameCtrl = TextEditingController(text: emp?.firstName ?? '');
     _lastNameCtrl = TextEditingController(text: emp?.lastName ?? '');
     _emailCtrl = TextEditingController(text: emp?.email ?? '');
+    _passwordCtrl = TextEditingController();
     _phoneCtrl = TextEditingController(text: emp?.phone ?? '');
     _departmentCtrl = TextEditingController(text: emp?.department ?? '');
     _addressCtrl = TextEditingController(text: emp?.address ?? '');
@@ -80,6 +84,7 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
     _firstNameCtrl.dispose();
     _lastNameCtrl.dispose();
     _emailCtrl.dispose();
+    _passwordCtrl.dispose();
     _phoneCtrl.dispose();
     _departmentCtrl.dispose();
     _addressCtrl.dispose();
@@ -117,6 +122,7 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _submitError = null);
     final provider = context.read<EmployeeProvider>();
     final leadProvider = context.read<LeadProvider>();
     final messenger = ScaffoldMessenger.of(context);
@@ -167,6 +173,7 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
         firstName: _firstNameCtrl.text,
         lastName: _lastNameCtrl.text,
         email: _emailCtrl.text,
+        password: _passwordCtrl.text,
         phone: _phoneCtrl.text,
         role: _role,
         department: cleanDept.isEmpty ? null : cleanDept,
@@ -186,6 +193,11 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
             _isEdit ? 'Employee updated' : 'Employee added successfully',
           ),
         ),
+      );
+    } else {
+      setState(
+        () => _submitError =
+            provider.errorMessage ?? 'Failed to save employee. Please try again.',
       );
     }
   }
@@ -393,6 +405,47 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
                       return null;
                     },
                   ),
+                  if (!_isEdit) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _passwordCtrl,
+                      obscureText: _obscurePassword,
+                      textInputAction: TextInputAction.next,
+                      decoration: _inputDecoration(
+                        context.read<EmployeeProvider>().hasTokens
+                            ? 'Password *'
+                            : 'Password',
+                      ).copyWith(
+                        suffixIcon: IconButton(
+                          tooltip: _obscurePassword
+                              ? 'Show password'
+                              : 'Hide password',
+                          onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 20,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                      validator: (v) {
+                        final hasTokens =
+                            context.read<EmployeeProvider>().hasTokens;
+                        final value = v ?? '';
+                        if (hasTokens && value.isEmpty) {
+                          return 'Password is required';
+                        }
+                        if (value.isNotEmpty && value.length < 6) {
+                          return 'Password must be at least 6 characters';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _phoneCtrl,
@@ -480,6 +533,31 @@ class _EmployeeFormSheetState extends State<EmployeeFormSheet> {
                       ],
                     ),
                   ),
+                  if (_submitError != null && _submitError!.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.danger.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppColors.danger.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        _submitError!,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   SizedBox(
                     width: double.infinity,

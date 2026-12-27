@@ -70,5 +70,7 @@
 	<array>
 		<string>tel</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>This app uses your current location to attach GPS coordinates and address when adding leads or updating follow-ups.</string>
 </dict>
 </plist>

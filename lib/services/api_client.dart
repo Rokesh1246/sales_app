@@ -239,6 +239,7 @@ class ApiClient {
   static const String registerCompleteEndpoint = '/register/complete/';
   static const String setPasswordEndpoint = '/auth/users/set_password/';
   static const String currentUserEndpoint = '/auth/users/me/';
+  static const String usersEndpoint = '/users/';
   static const String customFieldsEndpoint = '/custom-fields/';
   static const String leadsEndpoint = '/leads/';
   static const String myLeadsEndpoint = '/leads/my-leads/';
@@ -249,6 +250,7 @@ class ApiClient {
   static const String listAllMappingsEndpoint = '/list-all-mappings/';
   static const String leadFollowUpsEndpoint = '/lead-followups/';
   static const String scanCardEndpoint = '/leads/scan-card/';
+  static const String dashboardStatsEndpoint = '/dashboard/stats/';
   static const int maxScanCardBytes = 5 * 1024 * 1024;
 
   final http.Client _client;
@@ -1505,6 +1507,155 @@ class ApiClient {
     }
   }
 
+  /// Creates an employee via `POST /users/` using `multipart/form-data`
+  /// with the JWT `Authorization` header.
+  Future<Map<String, dynamic>> createEmployee({
+    required String email,
+    required String password,
+    required String phone,
+    required String firstName,
+    required String lastName,
+    required bool isActive,
+    Uint8List? profilePictureBytes,
+    String profilePictureFilename = 'profile.jpg',
+  }) async {
+    final uri = buildUri(usersEndpoint);
+    final logFields = <String, String>{
+      'email': email.trim(),
+      'password': '***',
+      'phone': phone.trim(),
+      'first_name': firstName.trim(),
+      'last_name': lastName.trim(),
+      'is_active': isActive ? 'true' : 'false',
+      if (profilePictureBytes != null && profilePictureBytes.isNotEmpty)
+        'profile_picture': '<file:${profilePictureBytes.length} bytes>',
+    };
+
+    AppLogger.i(
+      'API REQUEST -> POST $uri (multipart/form-data, Auth attached: $hasTokens)\n'
+      'Fields: ${jsonEncode(logFields)}',
+    );
+
+    try {
+      final response = await _sendMultipartWithAuthRetry(
+        method: 'POST',
+        uri: uri,
+        createRequest: (headers) {
+          final request = http.MultipartRequest('POST', uri);
+          request.headers.addAll(headers);
+          request.fields['email'] = email.trim();
+          request.fields['password'] = password;
+          request.fields['phone'] = phone.trim();
+          request.fields['first_name'] = firstName.trim();
+          request.fields['last_name'] = lastName.trim();
+          request.fields['is_active'] = isActive ? 'true' : 'false';
+          if (profilePictureBytes != null && profilePictureBytes.isNotEmpty) {
+            request.files.add(
+              http.MultipartFile.fromBytes(
+                'profile_picture',
+                profilePictureBytes,
+                filename: profilePictureFilename,
+              ),
+            );
+          }
+          return request;
+        },
+      );
+
+      AppLogger.i(
+        'API RESPONSE <- POST $uri\n'
+        'Status: ${response.statusCode}\n'
+        'Body: ${response.body}',
+      );
+
+      final decoded = _tryDecodeJson(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (decoded is! Map<String, dynamic>) {
+          return <String, dynamic>{};
+        }
+        final result = Map<String, dynamic>.from(decoded);
+        final rawPic = result['profile_picture'];
+        if (rawPic is String) {
+          final trimmed = rawPic.trim();
+          if (trimmed.startsWith('/')) {
+            result['profile_picture'] = buildUri(trimmed).toString();
+          }
+        }
+        return result;
+      }
+
+      final errMsg = _extractErrorMessage(decoded, response.statusCode);
+      AppLogger.w(
+        'Create employee API failed (${response.statusCode}): $errMsg',
+      );
+      throw ApiException(errMsg, statusCode: response.statusCode);
+    } catch (e, st) {
+      if (e is ApiException) rethrow;
+      AppLogger.e(
+        'Create employee API network/exception for POST $uri',
+        e,
+        st,
+      );
+      rethrow;
+    }
+  }
+
+  /// Fetches the employee/user directory via `GET /users/`
+  /// with the JWT `Authorization` header.
+  Future<List<Map<String, dynamic>>> fetchUsers() async {
+    final uri = buildUri(usersEndpoint);
+    AppLogger.i('API REQUEST -> GET $uri (Auth attached: $hasTokens)');
+
+    try {
+      final response = await get(usersEndpoint);
+      AppLogger.i(
+        'API RESPONSE <- GET $uri\n'
+        'Status: ${response.statusCode}\n'
+        'Body: ${response.body}',
+      );
+
+      final decoded = _tryDecodeJson(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final rawList = decoded is List
+            ? decoded
+            : (decoded is Map<String, dynamic>
+                ? (decoded['results'] ??
+                    decoded['users'] ??
+                    decoded['data'] ??
+                    const [])
+                : const []);
+        if (rawList is! List) {
+          throw ApiException('Unexpected employee list response format');
+        }
+        return rawList.whereType<Map>().map((raw) {
+          final item = Map<String, dynamic>.from(raw);
+          final rawPic = item['profile_picture'];
+          if (rawPic is String) {
+            final trimmed = rawPic.trim();
+            if (trimmed.startsWith('/')) {
+              item['profile_picture'] = buildUri(trimmed).toString();
+            }
+          }
+          return item;
+        }).toList();
+      }
+
+      final errMsg = _extractErrorMessage(decoded, response.statusCode);
+      AppLogger.w(
+        'Employee list API failed (${response.statusCode}): $errMsg',
+      );
+      throw ApiException(errMsg, statusCode: response.statusCode);
+    } catch (e, st) {
+      if (e is ApiException) rethrow;
+      AppLogger.e(
+        'Employee list API network/exception for GET $uri',
+        e,
+        st,
+      );
+      rethrow;
+    }
+  }
+
   /// Fetches custom field definitions via `GET /custom-fields/` with the
   /// JWT `Authorization` header. Supports both raw array and paginated
   /// `{"results": [...]}` responses.
@@ -2083,12 +2234,58 @@ class ApiClient {
         return CardScanResult.fromJson(decoded);
       }
 
-      final errMsg = _extractErrorMessage(decoded, response.statusCode);
+      final errMsg = response.statusCode == 503
+          ? ((decoded is Map &&
+                  (decoded['detail'] ?? decoded['message']) != null)
+              ? (decoded['detail'] ?? decoded['message']).toString()
+              : 'Card scanner service is temporarily unavailable. Please try again later.')
+          : _extractErrorMessage(decoded, response.statusCode);
       AppLogger.w('Scan card API failed (${response.statusCode}): $errMsg');
       throw ApiException(errMsg, statusCode: response.statusCode);
     } catch (e, st) {
       if (e is ApiException) rethrow;
       AppLogger.e('Scan card API network/exception for POST $uri', e, st);
+      rethrow;
+    }
+  }
+
+  /// Fetches dashboard statistics via `GET /dashboard/stats/` with the JWT
+  /// `Authorization` header.
+  Future<Map<String, dynamic>> fetchDashboardStats() async {
+    final uri = buildUri(dashboardStatsEndpoint);
+    AppLogger.i('API REQUEST -> GET $uri (Auth attached: $hasTokens)');
+
+    try {
+      final response = await get(dashboardStatsEndpoint);
+      AppLogger.i(
+        'API RESPONSE <- GET $uri\n'
+        'Status: ${response.statusCode}\n'
+        'Body: ${response.body}',
+      );
+
+      final decoded = _tryDecodeJson(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (decoded is! Map<String, dynamic>) {
+          throw ApiException(
+            'Unexpected dashboard stats response format',
+            statusCode: response.statusCode,
+          );
+        }
+        return decoded;
+      }
+
+      final errMsg = _extractErrorMessage(decoded, response.statusCode);
+      AppLogger.w(
+        'Dashboard stats API failed (${response.statusCode}): $errMsg',
+      );
+      throw ApiException(errMsg, statusCode: response.statusCode);
+    } catch (e, st) {
+      if (e is ApiException) rethrow;
+      AppLogger.e(
+        'Dashboard stats API network/exception for GET $uri',
+        e,
+        st,
+      );
       rethrow;
     }
   }

@@ -2,10 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
-import '../../../models/followup_model.dart';
+import '../../../models/dashboard_summary.dart';
 import '../../../models/lead_model.dart';
 import '../../../providers/dashboard_provider.dart';
-import '../../../providers/lead_provider.dart';
 import 'date_range_bar.dart';
 
 /// User-friendly monthly calendar card for Lead Follow-Ups.
@@ -40,7 +39,6 @@ class FollowUpCalendarCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<DashboardProvider>();
-    final leadProvider = context.watch<LeadProvider>();
     final focused = provider.focusedMonth;
     final today = provider.today;
     final selected = provider.selectedDate;
@@ -190,15 +188,20 @@ class FollowUpCalendarCard extends StatelessWidget {
                             final cellDate = cells[row * 7 + col];
                             final cellLeads =
                                 provider.leadsScheduledOn(cellDate);
-                            final hasOverdueOnDay = cellLeads.any((lead) {
-                              final s = lead.status.trim().toLowerCase();
-                              if (s == 'won' ||
-                                  s == 'lost' ||
-                                  s == 'completed') {
-                                return false;
-                              }
-                              return cellDate.isBefore(today);
-                            });
+                            final cellApiFollowUps =
+                                provider.calendarFollowUpsOn(cellDate);
+                            final hasOverdueOnDay =
+                                cellApiFollowUps.any((f) => f.isOverdue) ||
+                                    cellLeads.any((lead) {
+                                      final s =
+                                          lead.status.trim().toLowerCase();
+                                      if (s == 'won' ||
+                                          s == 'lost' ||
+                                          s == 'completed') {
+                                        return false;
+                                      }
+                                      return cellDate.isBefore(today);
+                                    });
                             return _CalendarDayCell(
                               date: cellDate,
                               isCurrentMonth:
@@ -216,7 +219,7 @@ class FollowUpCalendarCard extends StatelessWidget {
                                   context,
                                   date: cellDate,
                                   leads: cellLeads,
-                                  followUps: leadProvider.followUps,
+                                  apiFollowUps: cellApiFollowUps,
                                 );
                               },
                             );
@@ -232,7 +235,7 @@ class FollowUpCalendarCard extends StatelessWidget {
                   context,
                   date: selected,
                   leads: provider.leadsScheduledOn(selected),
-                  followUps: leadProvider.followUps,
+                  apiFollowUps: provider.calendarFollowUpsOn(selected),
                 ),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -430,32 +433,25 @@ class _DayTasksDialog extends StatelessWidget {
   const _DayTasksDialog({
     required this.date,
     required this.leads,
-    required this.followUps,
+    required this.apiFollowUps,
   });
 
   final DateTime date;
   final List<LeadModel> leads;
-  final List<FollowUpModel> followUps;
+  final List<DashboardCalendarFollowUp> apiFollowUps;
 
   static Future<void> show(
     BuildContext context, {
     required DateTime date,
     required List<LeadModel> leads,
-    required List<FollowUpModel> followUps,
+    required List<DashboardCalendarFollowUp> apiFollowUps,
   }) {
-    final matchingFollowUps = followUps.where((f) {
-      final target = f.nextFollowUpAt ?? f.scheduledAt;
-      return target.year == date.year &&
-          target.month == date.month &&
-          target.day == date.day;
-    }).toList();
-
     return showDialog<void>(
       context: context,
       builder: (_) => _DayTasksDialog(
         date: date,
         leads: leads,
-        followUps: matchingFollowUps,
+        apiFollowUps: apiFollowUps,
       ),
     );
   }
@@ -471,17 +467,29 @@ class _DayTasksDialog extends StatelessWidget {
     final tasks = <_CalendarTaskItem>[];
     final seenLeadIds = <String>{};
 
-    for (final fu in followUps) {
-      seenLeadIds.add(fu.leadId);
-      final overdue = !fu.isCompleted && isPastDate;
+    for (final fu in apiFollowUps) {
+      if (fu.lead != null && fu.lead!.id.isNotEmpty) {
+        seenLeadIds.add(fu.lead!.id);
+      }
+      final statusRaw = (fu.calendarStatus ?? fu.recordStatus).trim();
+      final statusLower = statusRaw.toLowerCase();
+      final completed = statusLower == 'completed' && !fu.isOverdue;
+      final leadCompany = fu.lead?.companyName.trim() ?? '';
+      final leadName = fu.lead?.name.trim() ?? '';
+      final ownerName = fu.owner?.displayName ?? '';
       tasks.add(
         _CalendarTaskItem(
-          title: fu.companyName.isNotEmpty ? fu.companyName : fu.leadName,
-          subtitle: '${fu.leadName} • Followed By ${fu.employeeName}',
-          notes: fu.remarks,
-          status: fu.isCompleted ? 'Completed' : fu.status,
-          isCompleted: fu.isCompleted,
-          isOverdue: overdue,
+          title: leadCompany.isNotEmpty
+              ? leadCompany
+              : (leadName.isNotEmpty ? leadName : fu.subject),
+          subtitle: [
+            if (leadName.isNotEmpty) leadName,
+            if (ownerName.isNotEmpty) 'Owner: $ownerName',
+          ].join(' • '),
+          notes: fu.remarks.trim().isNotEmpty ? fu.remarks.trim() : fu.subject,
+          status: statusRaw.isNotEmpty ? statusRaw : fu.followupType,
+          isCompleted: completed,
+          isOverdue: fu.isOverdue,
         ),
       );
     }

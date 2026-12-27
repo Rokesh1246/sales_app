@@ -23,9 +23,9 @@ class DashboardProvider extends ChangeNotifier {
   final DateTime _today;
 
   DashboardSummary _summary = const DashboardSummary(
-    totalUsers: 1,
-    activeUsers: 1,
-    usersGrowthPercent: 100.0,
+    totalUsers: 0,
+    activeUsers: 0,
+    usersGrowthPercent: 0.0,
     totalLeads: 0,
     weeklyLeadsCount: 0,
     leadsGrowthPercent: 0.0,
@@ -44,6 +44,7 @@ class DashboardProvider extends ChangeNotifier {
   DateTime _focusedMonth;
   DateTime _selectedDate;
   bool _isLoading = false;
+  bool _hasApiData = false;
   String? _errorMessage;
 
   DashboardSummary get summary => _summary;
@@ -53,6 +54,7 @@ class DashboardProvider extends ChangeNotifier {
   DateTime get focusedMonth => _focusedMonth;
   DateTime get selectedDate => _selectedDate;
   bool get isLoading => _isLoading;
+  bool get hasApiData => _hasApiData;
   String? get errorMessage => _errorMessage;
 
   /// Leads whose [createdAt] falls inside [selectedRange] (inclusive of start/end dates).
@@ -72,6 +74,29 @@ class DashboardProvider extends ChangeNotifier {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
+    if (!_repository.hasTokens) {
+      _hasApiData = false;
+      _summary = const DashboardSummary(
+        totalUsers: 0,
+        activeUsers: 0,
+        usersGrowthPercent: 0.0,
+        totalLeads: 0,
+        weeklyLeadsCount: 0,
+        leadsGrowthPercent: 0.0,
+        todayLeadsAdded: 0,
+        monthlyLeadsCount: 0,
+        todayLeadsGrowthPercent: 0.0,
+        todayFollowUps: 0,
+        followUpsGrowthPercent: 0.0,
+        thisWeekTotal: 0,
+        weeklyDayCounts: [0, 0, 0, 0, 0, 0, 0],
+        followUpCountsByDate: {},
+      );
+      _allLeads = const [];
+      _isLoading = false;
+      notifyListeners();
+      return;
+    }
     try {
       final results = await Future.wait([
         _repository.fetchDashboardSummary(),
@@ -79,7 +104,9 @@ class DashboardProvider extends ChangeNotifier {
       ]);
       _summary = results[0] as DashboardSummary;
       _allLeads = results[1] as List<LeadModel>;
+      _hasApiData = true;
     } catch (e) {
+      _hasApiData = false;
       _errorMessage = e.toString();
     } finally {
       _isLoading = false;
@@ -133,6 +160,19 @@ class DashboardProvider extends ChangeNotifier {
     final target = _normalize(date);
     return _allLeads.where((lead) {
       final dt = lead.nextFollowUpAt;
+      if (dt == null) return false;
+      return _normalize(dt) == target;
+    }).toList();
+  }
+
+  /// Returns API calendar follow-ups scheduled on [date] from
+  /// `GET /dashboard/stats/` (`followups_calendar`).
+  List<DashboardCalendarFollowUp> calendarFollowUpsOn(DateTime date) {
+    final calendar = _summary.followupsCalendar;
+    if (calendar == null) return const [];
+    final target = _normalize(date);
+    return calendar.allItems.where((item) {
+      final dt = item.calendarDate ?? item.nextFollowupDate ?? item.followupDate;
       if (dt == null) return false;
       return _normalize(dt) == target;
     }).toList();

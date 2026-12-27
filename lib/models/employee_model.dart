@@ -59,7 +59,9 @@ class EmployeeModel {
       branch: (json['branch'] ?? 'Branch 1').toString(),
       department: json['department']?.toString(),
       address: json['address']?.toString(),
-      avatarUrl: (json['avatar_url'] ?? json['avatarUrl'])?.toString(),
+      avatarUrl:
+          (json['profile_picture'] ?? json['avatar_url'] ?? json['avatarUrl'])
+              ?.toString(),
     );
   }
 

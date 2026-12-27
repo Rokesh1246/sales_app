@@ -8,7 +8,7 @@ class KpiStatCard extends StatelessWidget {
     super.key,
     required this.title,
     required this.value,
-    required this.percentText,
+    this.percentText,
     required this.footerText,
     required this.accentColor,
     required this.badgeBackgroundColor,
@@ -18,7 +18,7 @@ class KpiStatCard extends StatelessWidget {
 
   final String title;
   final String value;
-  final String percentText;
+  final String? percentText;
   final String footerText;
   final Color accentColor;
   final Color badgeBackgroundColor;
@@ -93,39 +93,42 @@ class KpiStatCard extends StatelessWidget {
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: badgeBackgroundColor,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: accentColor.withValues(alpha: 0.25),
+                      if (percentText != null &&
+                          percentText!.trim().isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1.5,
                           ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.trending_up_rounded,
-                              size: 10.5,
-                              color: accentColor,
+                          decoration: BoxDecoration(
+                            color: badgeBackgroundColor,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: accentColor.withValues(alpha: 0.25),
                             ),
-                            const SizedBox(width: 2),
-                            Text(
-                              percentText,
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w600,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.trending_up_rounded,
+                                size: 10.5,
                                 color: accentColor,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 2),
+                              Text(
+                                percentText!,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: accentColor,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

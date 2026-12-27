@@ -10,6 +10,7 @@ import '../models/user_mapping_model.dart';
 import '../models/user_profile.dart';
 import 'api_client.dart';
 import 'auth_session_storage.dart';
+import 'location_service.dart';
 
 /// Repository/service abstraction for Sales CRM data backed by [ApiClient].
 class SalesRepository {
@@ -25,6 +26,9 @@ class SalesRepository {
           );
     };
   }
+
+  /// Last GPS proximity check computed from the follow-up API response.
+  DistanceCheckResult? lastFollowUpDistanceCheck;
 
   final ApiClient apiClient;
   final AuthSessionStorage sessionStorage;
@@ -252,42 +256,8 @@ class SalesRepository {
     return request;
   }
 
-  /// Simulated backend store; replace with HTTP GET/POST/PUT/DELETE endpoints.
-  final List<EmployeeModel> _employeesStore = [
-    EmployeeModel(
-      id: 'emp_001',
-      firstName: 'win',
-      lastName: 'web',
-      email: 'win@gmail.com',
-      phone: '+91 98401 00001',
-      isActive: true,
-      createdAt: DateTime(2026, 12, 16, 18, 4, 24),
-      role: 'Admin',
-      branch: 'Branch 1',
-    ),
-    EmployeeModel(
-      id: 'emp_002',
-      firstName: 'Meena',
-      lastName: 'Devi',
-      email: 'meena@saas.app',
-      phone: '+91 98402 88990',
-      isActive: true,
-      createdAt: DateTime(2026, 12, 15, 11, 20, 0),
-      role: 'Sales Executive',
-      branch: 'Branch 1',
-    ),
-    EmployeeModel(
-      id: 'emp_003',
-      firstName: 'Arun',
-      lastName: 'Kumar',
-      email: 'arun@saas.app',
-      phone: '+91 97901 44556',
-      isActive: false,
-      createdAt: DateTime(2026, 12, 12, 15, 10, 0),
-      role: 'Sales Executive',
-      branch: 'Branch 2',
-    ),
-  ];
+  /// API-only employee list (no hardcoded mock employees).
+  final List<EmployeeModel> _employeesStore = [];
 
   final List<UserMappingModel> _mappingsStore = [];
 
@@ -390,7 +360,11 @@ class SalesRepository {
   }
 
   Future<List<EmployeeModel>> fetchEmployees() async {
-    return List<EmployeeModel>.unmodifiable(_employeesStore);
+    if (apiClient.hasTokens) {
+      final rawList = await apiClient.fetchUsers();
+      return rawList.map(EmployeeModel.fromJson).toList();
+    }
+    return const [];
   }
 
   Future<EmployeeModel> createEmployee({
@@ -399,6 +373,7 @@ class SalesRepository {
     required String email,
     required String phone,
     required bool isActive,
+    String? password,
     String role = 'Sales Executive',
     String? department,
     String? address,
@@ -411,6 +386,39 @@ class SalesRepository {
         department?.trim().isEmpty ?? true ? null : department!.trim();
     final cleanAddress =
         address?.trim().isEmpty ?? true ? null : address!.trim();
+
+    if (apiClient.hasTokens) {
+      final json = await apiClient.createEmployee(
+        email: email,
+        password: password ?? '',
+        phone: phone,
+        firstName: firstName,
+        lastName: lastName,
+        isActive: isActive,
+        profilePictureBytes: avatarBytes,
+      );
+      final parsed = EmployeeModel.fromJson(json);
+      final created = EmployeeModel(
+        id: parsed.id.isNotEmpty
+            ? parsed.id
+            : 'emp_${DateTime.now().microsecondsSinceEpoch}',
+        firstName:
+            parsed.firstName.isNotEmpty ? parsed.firstName : firstName.trim(),
+        lastName:
+            parsed.lastName.isNotEmpty ? parsed.lastName : lastName.trim(),
+        email: parsed.email.isNotEmpty ? parsed.email : email.trim(),
+        phone: parsed.phone.isNotEmpty ? parsed.phone : phone.trim(),
+        isActive: json.containsKey('is_active') ? parsed.isActive : isActive,
+        createdAt: parsed.createdAt,
+        role: role.trim().isEmpty ? 'Sales Executive' : role.trim(),
+        department: cleanDept ?? parsed.department,
+        address: cleanAddress ?? parsed.address,
+        avatarUrl: parsed.avatarUrl ?? cleanAvatar,
+        avatarBytes: avatarBytes,
+      );
+      return created;
+    }
+
     final created = EmployeeModel(
       id: 'emp_${DateTime.now().microsecondsSinceEpoch}',
       firstName: firstName.trim(),
@@ -746,8 +754,9 @@ class SalesRepository {
   }) async {
     final cleanNotes =
         followUpNotes?.trim().isEmpty ?? true ? null : followUpNotes!.trim();
+    lastFollowUpDistanceCheck = null;
     if (apiClient.hasTokens) {
-      await apiClient.createLeadFollowUp(
+      final responseJson = await apiClient.createLeadFollowUp(
         leadId: lead.id,
         followupType: followupType,
         subject: (subject != null && subject.trim().isNotEmpty)
@@ -762,6 +771,27 @@ class SalesRepository {
         longitude: longitude ?? lead.longitude?.toString(),
         locationAddress: locationAddress ?? lead.locationAddress,
         sendParentEmails: sendParentEmails,
+      );
+      final respLat = double.tryParse(
+            (responseJson['latitude'] ?? latitude ?? '').toString().trim(),
+          );
+      final respLng = double.tryParse(
+            (responseJson['longitude'] ?? longitude ?? '').toString().trim(),
+          );
+      lastFollowUpDistanceCheck = LocationService.compareDistance(
+        leadLat: lead.latitude,
+        leadLng: lead.longitude,
+        followUpLat: respLat,
+        followUpLng: respLng,
+      );
+    } else {
+      final sentLat = double.tryParse((latitude ?? '').trim());
+      final sentLng = double.tryParse((longitude ?? '').trim());
+      lastFollowUpDistanceCheck = LocationService.compareDistance(
+        leadLat: lead.latitude,
+        leadLng: lead.longitude,
+        followUpLat: sentLat,
+        followUpLng: sentLng,
       );
     }
     final updated = lead.copyWith(
@@ -876,7 +906,9 @@ class SalesRepository {
         isActive: showOnLeadForm,
         sortOrder: sortOrder,
         sectionName: cleanGroup,
-        options: options.map((o) => o.toJson()).toList(),
+        options: options
+            .map((o) => {'label': o.label, 'value': o.value})
+            .toList(),
         clientId: clientId,
       );
       return LeadFormFieldModel.fromJson(json);
@@ -1174,62 +1206,25 @@ class SalesRepository {
   }
 
   Future<DashboardSummary> fetchDashboardSummary() async {
-    final leads = await fetchLeads();
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final weekStart = today.subtract(Duration(days: today.weekday - 1));
-
-    final todayLeads = leads.where((l) {
-      final d = DateTime(l.createdAt.year, l.createdAt.month, l.createdAt.day);
-      return d == today;
-    }).length;
-
-    final weekLeads = leads.where((l) {
-      final d = DateTime(l.createdAt.year, l.createdAt.month, l.createdAt.day);
-      return !d.isBefore(weekStart) && !d.isAfter(today);
-    }).length;
-
-    final weeklyDayCounts = List<int>.filled(7, 0);
-    for (final lead in leads) {
-      final d = DateTime(
-        lead.createdAt.year,
-        lead.createdAt.month,
-        lead.createdAt.day,
-      );
-      final diff = d.difference(weekStart).inDays;
-      if (diff >= 0 && diff < 7) {
-        weeklyDayCounts[diff]++;
-      }
+    if (apiClient.hasTokens) {
+      final json = await apiClient.fetchDashboardStats();
+      return DashboardSummary.fromStatsJson(json);
     }
-
-    final followUpCounts = <DateTime, int>{};
-    var todayFollowUps = 0;
-    for (final lead in leads) {
-      final fu = lead.nextFollowUpAt;
-      if (fu != null) {
-        final key = DateTime(fu.year, fu.month, fu.day);
-        followUpCounts[key] = (followUpCounts[key] ?? 0) + 1;
-        if (key == today) {
-          todayFollowUps++;
-        }
-      }
-    }
-
-    return DashboardSummary(
-      totalUsers: 4,
-      activeUsers: 3,
-      usersGrowthPercent: 100.0,
-      totalLeads: leads.length,
-      weeklyLeadsCount: weekLeads,
-      leadsGrowthPercent: 25.0,
-      todayLeadsAdded: todayLeads,
-      monthlyLeadsCount: leads.length,
-      todayLeadsGrowthPercent: 16.5,
-      todayFollowUps: todayFollowUps,
-      followUpsGrowthPercent: 12.0,
-      thisWeekTotal: weekLeads,
-      weeklyDayCounts: weeklyDayCounts,
-      followUpCountsByDate: followUpCounts,
+    return const DashboardSummary(
+      totalUsers: 0,
+      activeUsers: 0,
+      usersGrowthPercent: 0.0,
+      totalLeads: 0,
+      weeklyLeadsCount: 0,
+      leadsGrowthPercent: 0.0,
+      todayLeadsAdded: 0,
+      monthlyLeadsCount: 0,
+      todayLeadsGrowthPercent: 0.0,
+      todayFollowUps: 0,
+      followUpsGrowthPercent: 0.0,
+      thisWeekTotal: 0,
+      weeklyDayCounts: [0, 0, 0, 0, 0, 0, 0],
+      followUpCountsByDate: {},
     );
   }
 

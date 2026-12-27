@@ -13,6 +13,7 @@ import 'package:freight_engage_global_network/models/user_profile.dart';
 import 'package:freight_engage_global_network/providers/profile_provider.dart';
 import 'package:freight_engage_global_network/services/api_client.dart';
 import 'package:freight_engage_global_network/services/auth_session_storage.dart';
+import 'package:freight_engage_global_network/services/location_service.dart';
 import 'package:freight_engage_global_network/services/sales_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -49,6 +50,16 @@ Future<void> _openDrawerAndTap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  setUp(() {
+    LocationService.testOverride = () async => const LocationFetchResult(
+          errorMessage: 'Location unavailable',
+        );
+  });
+
+  tearDown(() {
+    LocationService.testOverride = null;
+  });
+
   testWidgets(
     'Home dashboard shows date range filter, filtered leads, weekly lead review, calendar, and sliding follow-up history',
     (WidgetTester tester) async {
@@ -57,7 +68,136 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(const SalesApp(initialAuthenticated: true));
+      final now = DateTime.now();
+      final todayIso = DateTime(now.year, now.month, now.day, 10)
+          .toUtc()
+          .toIso8601String();
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          if (request.url.path == '/dashboard/stats/') {
+            return http.Response(
+              jsonEncode({
+                'total_leads': 5,
+                'monthly_leads': 5,
+                'weekly_leads': 3,
+                'daily_leads': 2,
+                'today_followups': 1,
+                'leads_per_day': [
+                  {'day': todayIso, 'count': 2},
+                ],
+                'total_users': 4,
+                'active_users': 3,
+                'scope': 'client',
+                'followups_calendar': {
+                  'today': [
+                    {
+                      'id': 1,
+                      'followup_type': 'call',
+                      'subject': 'Follow up today',
+                      'remarks': 'Call back with quotation',
+                      'record_status': 'pending',
+                      'calendar_date': todayIso,
+                      'calendar_status': 'pending',
+                      'is_overdue': false,
+                      'lead': {
+                        'id': 1,
+                        'name': 'Aravind',
+                        'company_name': 'PortZo Cargo Pvt Ltd',
+                        'phone': '9840111223',
+                      },
+                      'owner': {
+                        'id': 2,
+                        'email': 'win@gmail.com',
+                        'first_name': 'Win',
+                        'last_name': 'Web',
+                        'is_self': true,
+                        'is_team_member': false,
+                      },
+                    },
+                  ],
+                  'missed': [],
+                  'upcoming': [],
+                  'summary': {
+                    'today_count': 1,
+                    'missed_count': 0,
+                    'upcoming_count': 0,
+                  },
+                },
+                'delegated_leads_count': 0,
+                'transferred_leads_count': 0,
+              }),
+              200,
+            );
+          }
+          if (request.url.path == '/leads/') {
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 1,
+                  'company_name': 'PortZo Cargo Pvt Ltd',
+                  'name': 'Aravind',
+                  'phone': '9840111223',
+                  'status': 'qualified',
+                  'created_at': todayIso,
+                },
+                {
+                  'id': 2,
+                  'company_name': 'Global Trade Line',
+                  'name': 'Meena',
+                  'phone': '9840233445',
+                  'status': 'new',
+                  'created_at': todayIso,
+                },
+                {
+                  'id': 3,
+                  'company_name': 'Apex Freight Co',
+                  'name': 'Karthik',
+                  'phone': '9884055667',
+                  'status': 'contacted',
+                  'created_at': now
+                      .subtract(const Duration(days: 1))
+                      .toUtc()
+                      .toIso8601String(),
+                },
+                {
+                  'id': 4,
+                  'company_name': 'Oceanic Movers',
+                  'name': 'Suresh',
+                  'phone': '9790177889',
+                  'status': 'won',
+                  'created_at': now
+                      .subtract(const Duration(days: 2))
+                      .toUtc()
+                      .toIso8601String(),
+                },
+                {
+                  'id': 5,
+                  'company_name': 'South Coast Shipping',
+                  'name': 'Lakshmi',
+                  'phone': '9444199001',
+                  'status': 'qualified',
+                  'created_at': now
+                      .subtract(const Duration(days: 4))
+                      .toUtc()
+                      .toIso8601String(),
+                },
+              ]),
+              200,
+            );
+          }
+          return http.Response('[]', 200);
+        }),
+      )..setTokens(
+          accessToken: 'dash_ui_access',
+          refreshToken: 'dash_ui_refresh',
+        );
+
+      await tester.pumpWidget(
+        SalesApp(
+          repository: SalesRepository(apiClient: apiClient),
+          initialAuthenticated: true,
+        ),
+      );
       await tester.pumpAndSettle();
 
       // Header has Logo (Sales + Pro), Notification bell, and Profile avatar (without profile name text)
@@ -102,7 +242,12 @@ void main() {
       // Tap Top Date Range Bar -> Select 'Today' -> Apply -> opens Leads in Selected Dates sheet (2 Found)
       await tester.tap(find.text('Selected Date Range'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Today'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.text('Today'),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Apply Date Filter'));
       await tester.pumpAndSettle();
@@ -158,6 +303,8 @@ void main() {
 
       // Long press today's date on the calendar to inspect tasks & pending items
       final todayDay = '${DateTime.now().day}';
+      await tester.ensureVisible(find.text(todayDay).last);
+      await tester.pumpAndSettle();
       await tester.longPress(find.text(todayDay).last);
       await tester.pumpAndSettle();
       expect(find.textContaining('Tasks on '), findsOneWidget);
@@ -425,7 +572,7 @@ void main() {
       );
       expect(find.text('Overdue'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Add lead'),
+        find.text('Search leads...'),
         -250,
         scrollable: find.byType(Scrollable).first,
       );
@@ -508,7 +655,7 @@ void main() {
       expect(find.byType(Dialog), findsNothing);
       expect(find.text('Lead Details'), findsOneWidget);
       expect(find.text('Follow-up'), findsOneWidget);
-      expect(find.text('Reschedule'), findsOneWidget);
+      expect(find.text('Reschedule'), findsNothing);
       expect(find.text('Edit Lead'), findsOneWidget);
 
       // Tap Follow-up -> opens Follow-up Form with Date, Time & Notes
@@ -522,26 +669,13 @@ void main() {
         find.widgetWithText(TextFormField, 'Enter follow-up notes...'),
         'Client confirmed callback tomorrow',
       );
+      await tester.ensureVisible(find.text('Save Follow-up'));
       await tester.tap(find.text('Save Follow-up'));
       await tester.pumpAndSettle();
       expect(
         find.text('Client confirmed callback tomorrow'),
         findsOneWidget,
       );
-
-      // Tap Reschedule -> opens Reschedule Follow-up Form with Date, Time & Notes
-      await tester.tap(find.text('Reschedule'));
-      await tester.pumpAndSettle();
-      expect(find.text('Reschedule Follow-up'), findsOneWidget);
-      expect(find.text('Follow-up Date *'), findsOneWidget);
-      expect(find.text('Follow-up Time *'), findsOneWidget);
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Enter follow-up notes...'),
-        'Rescheduled for 4 PM call',
-      );
-      await tester.tap(find.text('Save Reschedule'));
-      await tester.pumpAndSettle();
-      expect(find.text('Rescheduled for 4 PM call'), findsOneWidget);
 
       // Tap Edit Lead -> update remarks -> Save Changes
       ScaffoldMessenger.of(tester.element(find.text('Edit Lead')))
@@ -996,13 +1130,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsNothing);
       expect(find.text('Follow-up Details'), findsOneWidget);
-      await tester.enterText(
-        find.widgetWithText(
-          TextField,
-          'Reminder message for Priya S (optional)',
-        ),
-        'Please call today',
+      final reminderField = find.widgetWithText(
+        TextField,
+        'Reminder message for Priya S (optional)',
       );
+      await tester.scrollUntilVisible(
+        reminderField,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.enterText(reminderField, 'Please call today');
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back').last);
       await tester.pumpAndSettle();
@@ -2996,6 +3133,7 @@ void main() {
       String? authHeader;
       String? contentType;
       String? body;
+      var statusToReturn = 200;
 
       final apiClient = ApiClient(
         client: MockClient((request) async {
@@ -3004,6 +3142,15 @@ void main() {
           authHeader = request.headers['Authorization'];
           contentType = request.headers['content-type'];
           body = latin1.decode(request.bodyBytes);
+          if (statusToReturn == 400) {
+            return http.Response(
+              jsonEncode({'image': ['Unsupported image format.']}),
+              400,
+            );
+          }
+          if (statusToReturn == 503) {
+            return http.Response('', 503);
+          }
           return http.Response(
             jsonEncode({
               'suggested_lead': {
@@ -3035,6 +3182,7 @@ void main() {
         throwsA(isA<ApiException>()),
       );
 
+      // 200 OK
       final result = await repo.scanBusinessCard(
         imageBytes: Uint8List.fromList([137, 80, 78, 71, 13, 10]),
         filename: 'card.png',
@@ -3048,7 +3196,41 @@ void main() {
       expect(result.phone, '9876543210');
       expect(result.companyName, 'Acme Realty');
       expect(result.email, 'jane@acme.com');
+      expect(result.confidence, {'name': 0.96});
       expect(result.warnings, ['Glare detected']);
+      expect(result.scanContext, {'engine': 'ocr'});
+
+      // 400 Bad Request
+      statusToReturn = 400;
+      await expectLater(
+        () => repo.scanBusinessCard(
+          imageBytes: Uint8List.fromList([1, 2, 3]),
+          filename: 'bad.txt',
+        ),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 400)
+              .having((e) => e.message, 'message', 'Unsupported image format.'),
+        ),
+      );
+
+      // 503 Service Unavailable
+      statusToReturn = 503;
+      await expectLater(
+        () => repo.scanBusinessCard(
+          imageBytes: Uint8List.fromList([1, 2, 3]),
+          filename: 'card.jpg',
+        ),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 503)
+              .having(
+                (e) => e.message,
+                'message',
+                'Card scanner service is temporarily unavailable. Please try again later.',
+              ),
+        ),
+      );
     },
   );
 
@@ -4003,6 +4185,993 @@ void main() {
       );
       expect(repo3.hasTokens, isFalse);
       expect(await storage3.load(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Add Lead UI submits POST /leads/ with location fields, custom_fields, and shows API errors inline',
+    (WidgetTester tester) async {
+      String? authHeader;
+      String? contentType;
+      Map<String, dynamic>? sentBody;
+      final leadsStore = <Map<String, dynamic>>[];
+      var failFirstPost = true;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          if (request.url.path == '/custom-fields/' &&
+              request.method == 'GET') {
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 2,
+                  'client_id': 1,
+                  'entity_type': 'lead',
+                  'field_key': 'property_type',
+                  'field_label': 'Property type',
+                  'field_type': 'select',
+                  'options': [
+                    {'label': 'Apartment', 'value': 'apt'},
+                    {'label': 'House', 'value': 'house'},
+                  ],
+                  'is_required': true,
+                  'is_active': true,
+                  'is_archived': false,
+                  'sort_order': 10,
+                  'section_name': '',
+                  'created_at': '2026-12-19T11:55:10.350151Z',
+                },
+              ]),
+              200,
+            );
+          }
+          if (request.url.path == '/leads/' && request.method == 'GET') {
+            return http.Response(jsonEncode(leadsStore), 200);
+          }
+          if (request.url.path == '/leads/' && request.method == 'POST') {
+            authHeader = request.headers['Authorization'];
+            contentType = request.headers['content-type'];
+            sentBody = jsonDecode(request.body) as Map<String, dynamic>;
+            if (failFirstPost) {
+              failFirstPost = false;
+              return http.Response(
+                jsonEncode({'phone': ['Enter a valid phone number.']}),
+                400,
+              );
+            }
+            final created = {
+              'id': 2,
+              'client_id': 1,
+              'user_id': 2,
+              'company_name': sentBody!['company_name'],
+              'name': sentBody!['name'],
+              'customer_email': sentBody!['customer_email'],
+              'phone': sentBody!['phone'],
+              'address': sentBody!['address'],
+              'latitude': '13.0827000',
+              'longitude': '80.2707000',
+              'location_address': sentBody!['location_address'],
+              'remarks': sentBody!['remarks'],
+              'status': 'new',
+              'created_at': '2026-12-19T12:07:48.576308Z',
+              'updated_at': '2026-12-19T12:07:48.576415Z',
+              'custom_fields': [
+                {
+                  'field_key': 'property_type',
+                  'field_label': 'Property type',
+                  'field_type': 'select',
+                  'value': 'apt',
+                },
+              ],
+            };
+            leadsStore.add(created);
+            return http.Response(jsonEncode(created), 201);
+          }
+          return http.Response('[]', 200);
+        }),
+      )..setTokens(
+          accessToken: 'lead_ui_access',
+          refreshToken: 'lead_ui_refresh',
+        );
+
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        SalesApp(
+          repository: SalesRepository(apiClient: apiClient),
+          initialAuthenticated: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Leads'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add lead'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter company name'),
+        'Acme Realty',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter contact name'),
+        'Jane Doe',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter email address'),
+        'jane@example.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter phone number'),
+        '9876543210',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter address'),
+        '12 MG Road, Chennai',
+      );
+      await tester.ensureVisible(
+        find.widgetWithText(TextFormField, 'Enter location address'),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter location address'),
+        'Chennai, Tamil Nadu',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'e.g. 13.0827'),
+        '13.0827',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'e.g. 80.2707'),
+        '80.2707',
+      );
+      await tester.ensureVisible(
+        find.widgetWithText(TextFormField, 'Enter remarks'),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter remarks'),
+        'Call back Friday',
+      );
+
+      final propertyDropdown = find.byType(DropdownButtonFormField<String>).last;
+      await tester.ensureVisible(propertyDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(propertyDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apartment').last);
+      await tester.pumpAndSettle();
+
+      // First submit returns 400 -> inline error shown inside dialog
+      await tester.ensureVisible(find.text('Save Lead'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Lead'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.text('Enter a valid phone number.'),
+        ),
+        findsOneWidget,
+      );
+
+      // Second submit succeeds (201) -> exact payload & Lead created
+      await tester.ensureVisible(find.text('Save Lead'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Lead'));
+      await tester.pumpAndSettle();
+
+      expect(authHeader, 'Bearer lead_ui_access');
+      expect(contentType, contains('application/json'));
+      expect(sentBody, {
+        'company_name': 'Acme Realty',
+        'name': 'Jane Doe',
+        'customer_email': 'jane@example.com',
+        'phone': '9876543210',
+        'address': '12 MG Road, Chennai',
+        'latitude': 13.0827,
+        'longitude': 80.2707,
+        'location_address': 'Chennai, Tamil Nadu',
+        'remarks': 'Call back Friday',
+        'custom_fields': {'property_type': 'apt'},
+      });
+      expect(find.text('Acme Realty'), findsOneWidget);
+      expect(find.text('Lead added successfully'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Dashboard Stats calls GET /dashboard/stats/ with Authorization header and maps full response',
+    (WidgetTester tester) async {
+      String? authHeader;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/dashboard/stats/');
+          authHeader = request.headers['Authorization'];
+          return http.Response(
+            jsonEncode({
+              'total_leads': 5,
+              'monthly_leads': 5,
+              'weekly_leads': 3,
+              'daily_leads': 0,
+              'today_followups': 0,
+              'leads_per_day': [
+                {'day': '2026-12-22T00:00:00Z', 'count': 3},
+              ],
+              'total_users': 2,
+              'active_users': 2,
+              'scope': 'client',
+              'followups_calendar': {
+                'today': [],
+                'missed': [
+                  {
+                    'id': 3,
+                    'followup_type': 'call',
+                    'subject': 'Postman test call',
+                    'remarks': 'Collection completed',
+                    'record_status': 'completed',
+                    'followup_date': '2026-12-21T10:00:00Z',
+                    'next_followup_date': '2026-12-22T10:00:00Z',
+                    'calendar_date': '2026-12-22T10:00:00Z',
+                    'calendar_source': 'next_followup_date',
+                    'calendar_action': 'next_callback',
+                    'calendar_status': 'scheduled',
+                    'is_overdue': true,
+                    'lead': {
+                      'id': 2,
+                      'name': 'Jane Doe',
+                      'company_name': 'Acme Realty',
+                      'phone': '9876543210',
+                    },
+                    'owner': {
+                      'id': 2,
+                      'email': 'bgs@gmail.com',
+                      'first_name': 'BGS',
+                      'last_name': '',
+                      'is_self': true,
+                      'is_team_member': false,
+                    },
+                  },
+                  {
+                    'id': 6,
+                    'followup_type': 'call',
+                    'subject': 'Postman test call',
+                    'remarks': 'Collection completed',
+                    'record_status': 'pending',
+                    'followup_date': '2026-12-22T10:00:00Z',
+                    'next_followup_date': null,
+                    'calendar_date': '2026-12-22T10:00:00Z',
+                    'calendar_source': 'followup_date',
+                    'calendar_action': 'scheduled_followup',
+                    'calendar_status': 'pending',
+                    'is_overdue': true,
+                    'lead': {
+                      'id': 3,
+                      'name': 'Kumar',
+                      'company_name': 'BigEye Global Solution',
+                      'phone': '9879870315',
+                    },
+                    'owner': {
+                      'id': 2,
+                      'email': 'bgs@gmail.com',
+                      'first_name': 'BGS',
+                      'last_name': '',
+                      'is_self': true,
+                      'is_team_member': false,
+                    },
+                  },
+                ],
+                'upcoming': [
+                  {
+                    'id': 4,
+                    'followup_type': 'call',
+                    'subject': 'Postman test call',
+                    'remarks': 'Collection completed',
+                    'record_status': 'completed',
+                    'followup_date': '2026-12-26T10:00:00Z',
+                    'next_followup_date': '2026-12-29T10:00:00Z',
+                    'calendar_date': '2026-12-29T10:00:00Z',
+                    'calendar_source': 'next_followup_date',
+                    'calendar_action': 'next_callback',
+                    'calendar_status': 'scheduled',
+                    'is_overdue': false,
+                    'lead': {
+                      'id': 1,
+                      'name': 'Postman Lead',
+                      'company_name': 'Postman Test Company',
+                      'phone': '9000000100',
+                    },
+                    'owner': {
+                      'id': 2,
+                      'email': 'bgs@gmail.com',
+                      'first_name': 'BGS',
+                      'last_name': '',
+                      'is_self': true,
+                      'is_team_member': false,
+                    },
+                  },
+                  {
+                    'id': 1,
+                    'followup_type': 'call',
+                    'subject': 'Postman test call',
+                    'remarks': 'Collection completed',
+                    'record_status': 'completed',
+                    'followup_date': '2027-01-15T10:00:00Z',
+                    'next_followup_date': '2027-01-20T10:00:00Z',
+                    'calendar_date': '2027-01-20T10:00:00Z',
+                    'calendar_source': 'next_followup_date',
+                    'calendar_action': 'next_callback',
+                    'calendar_status': 'scheduled',
+                    'is_overdue': false,
+                    'lead': {
+                      'id': 2,
+                      'name': 'Jane Doe',
+                      'company_name': 'Acme Realty',
+                      'phone': '9876543210',
+                    },
+                    'owner': {
+                      'id': 2,
+                      'email': 'bgs@gmail.com',
+                      'first_name': 'BGS',
+                      'last_name': '',
+                      'is_self': true,
+                      'is_team_member': false,
+                    },
+                  },
+                  {
+                    'id': 2,
+                    'followup_type': 'call',
+                    'subject': 'Postman test call',
+                    'remarks': 'Collection completed',
+                    'record_status': 'completed',
+                    'followup_date': '2027-01-15T10:00:00Z',
+                    'next_followup_date': '2027-01-20T10:00:00Z',
+                    'calendar_date': '2027-01-20T10:00:00Z',
+                    'calendar_source': 'next_followup_date',
+                    'calendar_action': 'next_callback',
+                    'calendar_status': 'scheduled',
+                    'is_overdue': false,
+                    'lead': {
+                      'id': 2,
+                      'name': 'Jane Doe',
+                      'company_name': 'Acme Realty',
+                      'phone': '9876543210',
+                    },
+                    'owner': {
+                      'id': 2,
+                      'email': 'bgs@gmail.com',
+                      'first_name': 'BGS',
+                      'last_name': '',
+                      'is_self': true,
+                      'is_team_member': false,
+                    },
+                  },
+                ],
+                'summary': {
+                  'today_count': 0,
+                  'missed_count': 2,
+                  'upcoming_count': 3,
+                },
+              },
+              'delegated_leads_count': 0,
+              'transferred_leads_count': 5,
+            }),
+            200,
+          );
+        }),
+      )..setTokens(
+          accessToken: 'dash_access_token',
+          refreshToken: 'dash_refresh_token',
+        );
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final summary = await repo.fetchDashboardSummary();
+
+      expect(authHeader, 'Bearer dash_access_token');
+      expect(summary.totalLeads, 5);
+      expect(summary.monthlyLeadsCount, 5);
+      expect(summary.weeklyLeadsCount, 3);
+      expect(summary.todayLeadsAdded, 0);
+      expect(summary.todayFollowUps, 0);
+      expect(summary.totalUsers, 2);
+      expect(summary.activeUsers, 2);
+      expect(summary.scope, 'client');
+      expect(summary.delegatedLeadsCount, 0);
+      expect(summary.transferredLeadsCount, 5);
+      expect(summary.leadsPerDay.length, 1);
+      expect(summary.leadsPerDay[0].count, 3);
+      // 2026-12-22 is a Tuesday -> index 1
+      expect(summary.weeklyDayCounts[1], 3);
+
+      final cal = summary.followupsCalendar!;
+      expect(cal.todayCount, 0);
+      expect(cal.missedCount, 2);
+      expect(cal.upcomingCount, 3);
+      expect(cal.missed[0].lead?.companyName, 'Acme Realty');
+      expect(cal.missed[0].owner?.displayName, 'BGS');
+      expect(cal.missed[0].isOverdue, isTrue);
+      expect(cal.missed[1].lead?.companyName, 'BigEye Global Solution');
+      expect(cal.upcoming[0].lead?.companyName, 'Postman Test Company');
+      expect(summary.followUpCountsByDate[DateTime(2026, 12, 22)], 2);
+      expect(summary.followUpCountsByDate[DateTime(2026, 12, 29)], 1);
+      expect(summary.followUpCountsByDate[DateTime(2027, 1, 20)], 2);
+    },
+  );
+
+  testWidgets(
+    'Leads screen shows Floating Add lead button, saves partial Lead as Draft, resumes draft, and removes draft on submit',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SalesApp(initialAuthenticated: true));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Leads'));
+      await tester.pumpAndSettle();
+
+      // Add lead button is a FloatingActionButton
+      expect(find.byType(FloatingActionButton), findsOneWidget);
+      expect(find.text('Add lead'), findsOneWidget);
+
+      // Open Add lead form -> enter partial info -> Save as Draft (no validation block!)
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter company name'),
+        'Draft Freight Co',
+      );
+      await tester.ensureVisible(find.text('Save as Draft'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save as Draft'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved to drafts'), findsOneWidget);
+      expect(find.text('Drafts (1)'), findsOneWidget);
+      expect(find.text('Draft Freight Co'), findsOneWidget);
+
+      // Resume draft -> complete required fields -> Save Lead -> draft removed
+      await tester.tap(find.text('Draft Freight Co'));
+      await tester.pumpAndSettle();
+      expect(find.text('Resume draft'), findsOneWidget);
+      expect(find.text('Update Draft'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter contact name'),
+        'Karthik',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter phone number'),
+        '9876500000',
+      );
+      await tester.ensureVisible(find.text('Save Lead'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Lead'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Drafts (1)'), findsNothing);
+      expect(find.text('Draft Freight Co'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Dashboard shows API-only empty state when no JWT token is present (no static mock numbers or fake percentages)',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SalesApp(initialAuthenticated: true));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dashboard Overview'), findsOneWidget);
+      expect(
+        find.text('No dashboard data available. Sign in to load live stats.'),
+        findsOneWidget,
+      );
+      expect(find.text('4 Users'), findsNothing);
+      expect(find.text('100.0%'), findsNothing);
+      expect(find.text('25.0%'), findsNothing);
+      expect(find.text('16.5%'), findsNothing);
+      expect(find.text('12.0%'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Add Lead and Follow-up auto-fetch current GPS location, lat, lng, and send them to API',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      LocationService.testOverride = () async => const LocationFetchResult(
+            latitude: 13.08268,
+            longitude: 80.270718,
+            address: 'MG Road, Chennai, Tamil Nadu, 600001',
+          );
+      addTearDown(() => LocationService.testOverride = null);
+
+      Map<String, dynamic>? capturedLeadBody;
+      Map<String, dynamic>? capturedFollowUpBody;
+
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          if (request.method == 'POST' && request.url.path == '/leads/') {
+            capturedLeadBody =
+                jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'id': 99,
+                'company_name': capturedLeadBody!['company_name'],
+                'name': capturedLeadBody!['name'],
+                'phone': capturedLeadBody!['phone'],
+                'latitude': capturedLeadBody!['latitude'].toString(),
+                'longitude': capturedLeadBody!['longitude'].toString(),
+                'location_address': capturedLeadBody!['location_address'],
+                'status': 'new',
+                'created_at': DateTime.now().toUtc().toIso8601String(),
+                'updated_at': DateTime.now().toUtc().toIso8601String(),
+              }),
+              201,
+            );
+          }
+          if (request.method == 'POST' &&
+              request.url.path == '/lead-followups/') {
+            capturedFollowUpBody =
+                jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'id': 501,
+                'lead': capturedFollowUpBody!['lead'],
+                'followup_type': capturedFollowUpBody!['followup_type'],
+                'subject': capturedFollowUpBody!['subject'],
+                'remarks': capturedFollowUpBody!['remarks'],
+                'status': capturedFollowUpBody!['status'],
+                'latitude': capturedFollowUpBody!['latitude'],
+                'longitude': capturedFollowUpBody!['longitude'],
+                'location_address': capturedFollowUpBody!['location_address'],
+              }),
+              201,
+            );
+          }
+          if (request.url.path == '/leads/') {
+            if (capturedLeadBody != null) {
+              return http.Response(
+                jsonEncode([
+                  {
+                    'id': 99,
+                    'company_name': capturedLeadBody!['company_name'],
+                    'name': capturedLeadBody!['name'],
+                    'phone': capturedLeadBody!['phone'],
+                    'latitude': capturedLeadBody!['latitude'].toString(),
+                    'longitude': capturedLeadBody!['longitude'].toString(),
+                    'location_address': capturedLeadBody!['location_address'],
+                    'status': 'new',
+                    'created_at': DateTime.now().toUtc().toIso8601String(),
+                  },
+                ]),
+                200,
+              );
+            }
+            return http.Response('[]', 200);
+          }
+          if (request.url.path == '/leads/99/') {
+            return http.Response(
+              jsonEncode({
+                'id': 99,
+                'company_name': capturedLeadBody?['company_name'] ?? 'GPS Corp',
+                'name': capturedLeadBody?['name'] ?? 'Vijay',
+                'phone': capturedLeadBody?['phone'] ?? '9876543210',
+                'latitude': '13.082680',
+                'longitude': '80.270718',
+                'location_address': 'MG Road, Chennai, Tamil Nadu, 600001',
+                'status': 'new',
+                'created_at': DateTime.now().toUtc().toIso8601String(),
+              }),
+              200,
+            );
+          }
+          if (request.url.path == '/dashboard/stats/') {
+            return http.Response(
+              jsonEncode({
+                'total_leads': 1,
+                'monthly_leads': 1,
+                'weekly_leads': 1,
+                'daily_leads': 1,
+                'today_followups': 0,
+                'leads_per_day': [],
+                'total_users': 1,
+                'active_users': 1,
+              }),
+              200,
+            );
+          }
+          return http.Response('[]', 200);
+        }),
+      )..setTokens(accessToken: 'gps_access', refreshToken: 'gps_refresh');
+
+      await tester.pumpWidget(
+        SalesApp(
+          repository: SalesRepository(apiClient: apiClient),
+          initialAuthenticated: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Leads'));
+      await tester.pumpAndSettle();
+
+      // Open Add lead -> GPS auto-fetches lat, lng, and location address
+      await tester.tap(find.text('Add lead'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('13.082680'), findsOneWidget);
+      expect(find.text('80.270718'), findsOneWidget);
+      expect(
+        find.text('MG Road, Chennai, Tamil Nadu, 600001'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter company name'),
+        'GPS Corp',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter contact name'),
+        'Vijay',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter phone number'),
+        '9876543210',
+      );
+      await tester.ensureVisible(find.text('Save Lead'));
+      await tester.tap(find.text('Save Lead'));
+      await tester.pumpAndSettle();
+
+      expect(capturedLeadBody, isNotNull);
+      expect(capturedLeadBody!['latitude'], 13.08268);
+      expect(capturedLeadBody!['longitude'], 80.270718);
+      expect(
+        capturedLeadBody!['location_address'],
+        'MG Road, Chennai, Tamil Nadu, 600001',
+      );
+
+      // Open Lead Details -> Reschedule is hidden -> open Follow-up -> GPS auto-fetches
+      ScaffoldMessenger.of(tester.element(find.text('GPS Corp')))
+          .clearSnackBars();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('GPS Corp'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reschedule'), findsNothing);
+
+      ScaffoldMessenger.of(tester.element(find.text('Follow-up')))
+          .clearSnackBars();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Follow-up'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Lat: 13.082680 • Lng: 80.270718'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('MG Road, Chennai, Tamil Nadu, 600001'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter follow-up notes...'),
+        'Visited office location',
+      );
+      await tester.ensureVisible(find.text('Save Follow-up'));
+      await tester.tap(find.text('Save Follow-up'));
+      await tester.pumpAndSettle();
+
+      expect(capturedFollowUpBody, isNotNull);
+      expect(capturedFollowUpBody!['latitude'], '13.082680');
+      expect(capturedFollowUpBody!['longitude'], '80.270718');
+      expect(
+        capturedFollowUpBody!['location_address'],
+        'MG Road, Chennai, Tamil Nadu, 600001',
+      );
+      expect(find.textContaining('Lead Successful'), findsOneWidget);
+    },
+  );
+
+  test('LocationService.compareDistance categorizes <=5 km green, >10 km orange, >50 km red', () {
+    // Same point / ~1 km -> green
+    final near = LocationService.compareDistance(
+      leadLat: 13.0827,
+      leadLng: 80.2707,
+      followUpLat: 13.0910,
+      followUpLng: 80.2707,
+    );
+    expect(near, isNotNull);
+    expect(near!.level, ProximityLevel.withinRange);
+    expect(near.label, contains('Lead Successful'));
+
+    // ~15 km -> orange
+    final mid = LocationService.compareDistance(
+      leadLat: 13.0827,
+      leadLng: 80.2707,
+      followUpLat: 13.2170,
+      followUpLng: 80.2707,
+    );
+    expect(mid, isNotNull);
+    expect(mid!.level, ProximityLevel.moderate);
+    expect(mid.label, contains('>10 km'));
+
+    // ~100 km -> red
+    final far = LocationService.compareDistance(
+      leadLat: 13.0827,
+      leadLng: 80.2707,
+      followUpLat: 14.0000,
+      followUpLng: 80.2707,
+    );
+    expect(far, isNotNull);
+    expect(far!.level, ProximityLevel.far);
+    expect(far.label, contains('>50 km'));
+  });
+
+  testWidgets(
+    'Add Lead checkbox adds Instant Quotation & Meeting note into POST /leads/ remarks',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(420, 920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      Map<String, dynamic>? capturedLeadBody;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          if (request.method == 'POST' && request.url.path == '/leads/') {
+            capturedLeadBody =
+                jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'id': 123,
+                'company_name': capturedLeadBody!['company_name'],
+                'name': capturedLeadBody!['name'],
+                'phone': capturedLeadBody!['phone'],
+                'remarks': capturedLeadBody!['remarks'],
+                'status': 'new',
+                'created_at': DateTime.now().toUtc().toIso8601String(),
+              }),
+              201,
+            );
+          }
+          if (request.url.path == '/dashboard/stats/') {
+            return http.Response(
+              jsonEncode({
+                'total_leads': 1,
+                'monthly_leads': 1,
+                'weekly_leads': 1,
+                'daily_leads': 1,
+                'today_followups': 0,
+                'leads_per_day': [],
+                'total_users': 1,
+                'active_users': 1,
+              }),
+              200,
+            );
+          }
+          return http.Response('[]', 200);
+        }),
+      )..setTokens(accessToken: 'qm_access', refreshToken: 'qm_refresh');
+
+      await tester.pumpWidget(
+        SalesApp(
+          repository: SalesRepository(apiClient: apiClient),
+          initialAuthenticated: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Leads'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add lead'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter company name'),
+        'QuickQuote Pvt Ltd',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter contact name'),
+        'Suresh',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Enter phone number'),
+        '9876543211',
+      );
+
+      // Tap checkbox before Save Lead -> select Meeting -> enter note
+      await tester.tap(find.text('Instant Quotation / Meeting'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Meeting'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(
+          TextFormField,
+          'Enter quotation / meeting note...',
+        ),
+        'Send PDF quote and meet at 4 PM',
+      );
+      await tester.tap(find.text('Save Lead'));
+      await tester.pumpAndSettle();
+
+      expect(capturedLeadBody, isNotNull);
+      expect(
+        capturedLeadBody!['remarks'],
+        contains('[Instant Quotation, Meeting] Send PDF quote and meet at 4 PM'),
+      );
+    },
+  );
+
+  test(
+    'Create Employee calls POST /users/ multipart/form-data with Authorization header and profile_picture',
+    () async {
+      http.BaseRequest? capturedRequest;
+      String? capturedBody;
+
+      final apiClient = ApiClient(
+        client: MockClient.streaming((request, bodyStream) async {
+          capturedRequest = request;
+          final bytes = await bodyStream.toBytes();
+          capturedBody = utf8.decode(bytes, allowMalformed: true);
+          return http.StreamedResponse(
+            Stream.value(
+              utf8.encode(
+                jsonEncode({
+                  'id': 42,
+                  'email': 'employee@example.com',
+                  'phone': '9876543210',
+                  'first_name': 'Jane',
+                  'last_name': 'Doe',
+                  'is_active': true,
+                  'profile_picture': '/media/profiles/profile.jpg',
+                }),
+              ),
+            ),
+            201,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      )..setTokens(accessToken: 'emp_access', refreshToken: 'emp_refresh');
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final created = await repo.createEmployee(
+        email: 'employee@example.com',
+        password: 'Password@123',
+        phone: '9876543210',
+        firstName: 'Jane',
+        lastName: 'Doe',
+        isActive: true,
+        avatarBytes: Uint8List.fromList([137, 80, 78, 71]),
+      );
+
+      expect(capturedRequest, isNotNull);
+      expect(capturedRequest!.method, 'POST');
+      expect(capturedRequest!.url.path, '/users/');
+      expect(
+        capturedRequest!.headers['Authorization'],
+        'Bearer emp_access',
+      );
+      expect(
+        capturedRequest!.headers['content-type'],
+        contains('multipart/form-data'),
+      );
+      expect(capturedBody, contains('name="email"'));
+      expect(capturedBody, contains('employee@example.com'));
+      expect(capturedBody, contains('name="password"'));
+      expect(capturedBody, contains('Password@123'));
+      expect(capturedBody, contains('name="phone"'));
+      expect(capturedBody, contains('9876543210'));
+      expect(capturedBody, contains('name="first_name"'));
+      expect(capturedBody, contains('Jane'));
+      expect(capturedBody, contains('name="last_name"'));
+      expect(capturedBody, contains('Doe'));
+      expect(capturedBody, contains('name="is_active"'));
+      expect(capturedBody, contains('true'));
+      expect(capturedBody, contains('name="profile_picture"'));
+      expect(capturedBody, contains('filename="profile.jpg"'));
+
+      expect(created.id, '42');
+      expect(created.email, 'employee@example.com');
+      expect(created.firstName, 'Jane');
+      expect(created.lastName, 'Doe');
+      expect(created.phone, '9876543210');
+      expect(created.isActive, isTrue);
+      expect(
+        created.avatarUrl,
+        'https://crm.freightengage.com/media/profiles/profile.jpg',
+      );
+    },
+  );
+
+  test(
+    'Employee List calls GET /users/ with Authorization header and maps response',
+    () async {
+      http.Request? capturedRequest;
+      final apiClient = ApiClient(
+        client: MockClient((request) async {
+          capturedRequest = request;
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'email': 'jane@example.com',
+                'phone': '9876543210',
+                'first_name': 'Jane',
+                'last_name': 'Doe',
+                'is_active': true,
+                'profile_picture': '/media/profiles/jane.jpg',
+              },
+              {
+                'id': 2,
+                'email': 'john@example.com',
+                'phone': '9000000001',
+                'first_name': 'John',
+                'last_name': 'Smith',
+                'is_active': false,
+              },
+            ]),
+            200,
+          );
+        }),
+      )..setTokens(accessToken: 'list_emp_access', refreshToken: 'list_ref');
+
+      final repo = SalesRepository(apiClient: apiClient);
+      final employees = await repo.fetchEmployees();
+
+      expect(capturedRequest, isNotNull);
+      expect(capturedRequest!.method, 'GET');
+      expect(capturedRequest!.url.path, '/users/');
+      expect(
+        capturedRequest!.headers['Authorization'],
+        'Bearer list_emp_access',
+      );
+      expect(employees.length, 2);
+      expect(employees[0].id, '1');
+      expect(employees[0].fullName, 'Jane Doe');
+      expect(employees[0].email, 'jane@example.com');
+      expect(employees[0].phone, '9876543210');
+      expect(employees[0].isActive, isTrue);
+      expect(
+        employees[0].avatarUrl,
+        'https://crm.freightengage.com/media/profiles/jane.jpg',
+      );
+      expect(employees[1].id, '2');
+      expect(employees[1].isActive, isFalse);
+    },
+  );
+
+  testWidgets(
+    'My Employees shows no static mock employees when no JWT token is present',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SalesApp(initialAuthenticated: true));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Employee'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('My Employees'), findsOneWidget);
+      expect(find.text('No employees found.'), findsOneWidget);
+      expect(find.text('win web'), findsNothing);
+      expect(find.text('Meena Devi'), findsNothing);
+      expect(find.text('Arun Kumar'), findsNothing);
     },
   );
 }
